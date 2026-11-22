@@ -13,15 +13,17 @@ import GitCommitForm from './git-commit-form.vue';
 import GitFileDiff from './git-file-diff.vue';
 import type { GitIndexTarget } from '../../git/git-index-target';
 import type { FileTreeSelectionScope } from '../file-tree-selection';
+import type { ReviewSource } from '../../review/review-types';
 
 defineProps<{
   status: WorktreeStatus;
   statusReady: boolean;
-  selected?: { file: GitFileChange; staged: boolean };
+  selected?: { file: Pick<GitFileChange, 'path'>; staged: boolean };
   unstagedSelection: FileTreeSelectionScope;
   stagedSelection: FileTreeSelectionScope;
   pendingPaths: readonly string[];
   diff?: FileDiffResponse;
+  reviewSource?: ReviewSource;
   diffError?: string;
   error?: string;
   busy: boolean;
@@ -86,6 +88,7 @@ const lists = ref(0.55);
         <git-file-diff
           :path="selected?.file.path"
           :diff="diff"
+          :review-source="reviewSource"
           :error="diffError"
           @close="emit('close')"
         />

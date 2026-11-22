@@ -5,8 +5,13 @@ import WorktreeDeleteDialog from './components/git/worktree-delete-dialog.vue';
 import { RouterView, useRoute } from 'vue-router';
 import { RouteName } from './router';
 import GlinkMenu from './components/glink-menu.vue';
+import ReviewLauncher from './components/review/review-launcher.vue';
+import ReviewPanel from './components/review/review-panel.vue';
+import ReviewCommentDialog from './components/review/review-comment-dialog.vue';
+import { useReviewStore } from './review/review-store';
 const route = useRoute();
 const app = inject(appKey)!;
+const review = useReviewStore();
 </script>
 
 <template>
@@ -25,9 +30,14 @@ const app = inject(appKey)!;
                 ? 'Repository'
                 : 'Workspaces'
           }}</span>
+          <review-launcher />
         </header>
-        <router-view />
+        <div class="app-body">
+          <router-view />
+          <review-panel v-if="review.activeScope && review.panelOpen" />
+        </div>
       </div>
+      <review-comment-dialog v-if="review.activeScope && review.current?.composer" />
       <worktree-delete-dialog
         v-if="app.deleteWorktreePath.value"
         :key="app.deleteWorktreePath.value"
@@ -54,4 +64,12 @@ const app = inject(appKey)!;
   height: 2.7em;
   padding: 0 0.4em;
 }
+.app-body {
+  display: flex;
+  gap: 0.8em;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.app-body > :first-child { flex: 1; min-width: 0; }
 </style>

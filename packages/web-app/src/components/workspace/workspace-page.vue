@@ -35,6 +35,8 @@ import WorkspaceChangeList from './workspace-change-list.vue';
 import WorkspaceCommitForm from './workspace-commit-form.vue';
 import WorkspaceCommitDetail from './workspace-commit-detail.vue';
 import WorkspaceHistory from './workspace-history.vue';
+import { provideReviewScope } from '../../review/review-scope';
+import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types';
 const workspace = defineModel<WorkspaceDocument>({ required: true });
 const app = inject(appKey)!;
 const service = app.workspaceService;
@@ -105,9 +107,57 @@ const diffTitle = computed(() => {
     : undefined;
 });
 const selectedCommit = ref<WorkspaceCommit>();
+const reviewCommit = ref<{ projectId: string; sha: string }>();
+const detailCommit = computed(() => reviewCommit.value ?? selectedCommit.value);
 const commitProject = computed(() =>
-  workspace.value.projects.find((project) => project.id === selectedCommit.value?.projectId),
+  workspace.value.projects.find((project) => project.id === detailCommit.value?.projectId),
 );
+provideReviewScope(computed(() => ({
+  kind: ReviewScopeKind.workspace,
+  id: workspace.value.id,
+  name: workspace.value.name,
+})), ({ source }) => {
+  const project = workspace.value.projects.find((item) => item.id === source.projectId);
+  if (!project) {
+    error.value = '该评论对应的 Project 已不在当前工作区，代码快照仍保留在评论中。';
+    return;
+  }
+  if (!selectedProjectSet.value.has(project.id)) {
+    selectedProjectIds.value = [...selectedProjectIds.value, project.id];
+  }
+  if (source.comparison === ReviewComparison.commit) {
+    tab.value = WorkspaceTab.history;
+    reviewCommit.value = { projectId: project.id, sha: source.commit! };
+    selectedCommit.value = commits.value.find((commit) => commit.projectId === project.id
+      && commit.sha === source.commit);
+  } else {
+    tab.value = WorkspaceTab.local;
+    const staged = source.comparison === ReviewComparison.staged;
+    selection.value = { projectId: project.id, path: source.path, staged };
+    const treeSelection = staged ? stagedSelection : unstagedSelection;
+    treeSelection.state.replace(fileTreeSelectionKey(project.id, source.path));
+  }
+});
+const reviewSource = computed<ReviewSource | undefined>(() => {
+  const selected = selection.value;
+  const project = workspace.value.projects.find((item) => item.id === selected?.projectId);
+  return selected && project
+    ? {
+      worktreePath: project.worktreePath,
+      projectId: project.id,
+      projectName: project.name,
+      path: selected.path,
+      comparison: selected.staged ? ReviewComparison.staged : ReviewComparison.unstaged,
+      head: statuses.value.find((status) => status.projectId === project.id)?.head,
+    }
+    : undefined;
+});
+
+function selectHistoryCommit(commit: WorkspaceCommit | undefined) {
+  reviewCommit.value = undefined;
+  selectedCommit.value = commit;
+}
+
 const result = ref<WorkspaceCommitResult>();
 const outline = useTemplateRef('outline');
 const commitForm = useTemplateRef('commit-form');
@@ -184,6 +234,9 @@ function selectProject(
 watch(selectedProjectSet, (ids) => {
   if (selection.value && !ids.has(selection.value.projectId)) {
     selection.value = undefined;
+  }
+  if (reviewCommit.value && !ids.has(reviewCommit.value.projectId)) {
+    reviewCommit.value = undefined;
   }
 });
 
@@ -711,6 +764,7 @@ onUnmounted(() => {
                 v-if="selection"
                 :path="diffTitle"
                 :diff="diff"
+                :review-source="reviewSource"
                 :error="diffError"
                 @close="selection = undefined"
               />
@@ -766,18 +820,19 @@ onUnmounted(() => {
         >
           <template #first>
             <workspace-history
-              v-model="selectedCommit"
+              :model-value="selectedCommit"
               :workspace="workspace"
               :commits="visibleCommits"
               :show-project-names="grouped"
               :loading="historyLoading"
+              @update:model-value="selectHistoryCommit"
             />
           </template><template #second>
             <workspace-commit-detail
-              v-if="selectedCommit && commitProject"
+              v-if="detailCommit && commitProject"
               :key="commitProject.id"
               :project="commitProject"
-              :sha="selectedCommit.sha"
+              :sha="detailCommit.sha"
               :git-service="app.gitService"
             />
             <div

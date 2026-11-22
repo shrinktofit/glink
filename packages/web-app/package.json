@@ -17,7 +17,8 @@
     "pinia": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:",
-    "vuetify": "catalog:"
+    "vuetify": "catalog:",
+    "zod": "4.4.0"
   },
   "devDependencies": {
     "@glink/workflow": "workspace:*",

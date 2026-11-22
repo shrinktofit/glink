@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, onWatcherCleanup, ref, watch } from 'vue';
+import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
 import type { FileDiffResponse, GitCommitDetail } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service';
 import DiffTree from '../diff-tree.vue';
@@ -7,8 +7,15 @@ import SplitPane from '../split-pane.vue';
 import GitCommitInfo from './git-commit-info.vue';
 import GitFileDiff from './git-file-diff.vue';
 import GitCommitFilesView from './git-commit-files-view.vue';
+import { reviewScopeKeySymbol } from '../../review/review-scope';
+import { useReviewStore } from '../../review/review-store';
+import {
+  ReviewComparison,
+  reviewScopeKey,
+  type ReviewSource,
+} from '../../review/review-types';
 
-const props = defineProps<{ sha?: string }>();
+const props = defineProps<{ sha?: string; projectId?: string; projectName?: string }>();
 const repo = inject(gitRepoServiceKey);
 if (!repo) {
   throw new Error('GitRepoService must be provided.');
@@ -25,6 +32,28 @@ enum DetailTab {
   files = 'files',
 }
 const tab = ref(DetailTab.changes);
+const scope = inject(reviewScopeKeySymbol, undefined);
+const review = scope ? useReviewStore() : undefined;
+const reviewSource = computed<ReviewSource | undefined>(() => detail.value && selectedPath.value
+  ? {
+    worktreePath: repo.repoPath,
+    projectId: props.projectId,
+    projectName: props.projectName ?? repo.repoPath.replaceAll('\\', '/').split('/').at(-1)!,
+    path: selectedPath.value,
+    comparison: ReviewComparison.commit,
+    commit: detail.value.sha,
+  }
+  : undefined);
+
+watch([detail, () => review?.focusRequest], ([commit, request]) => {
+  const source = request?.quote.source;
+  if (commit && source && scope && request.scopeKey === reviewScopeKey(scope.value)
+    && source.comparison === ReviewComparison.commit && source.commit === commit.sha
+    && source.worktreePath === repo.repoPath) {
+    selectedPath.value = source.path;
+    tab.value = DetailTab.changes;
+  }
+});
 
 watch(() => props.sha, async (sha) => {
   detail.value = undefined;
@@ -135,6 +164,7 @@ watch([detail, selectedPath], async ([commit, path]) => {
             <git-file-diff
               :path="selectedPath"
               :diff="diff"
+              :review-source="reviewSource"
               :error="diffError"
               @close="selectedPath = undefined"
             />

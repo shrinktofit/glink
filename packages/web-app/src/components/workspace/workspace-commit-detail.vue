@@ -9,7 +9,11 @@ provide(gitRepoServiceKey, new GitRepoService(props.gitService, props.project.wo
 </script>
 <template>
   <div class="workspace-detail ws-shared">
-    <commit-detail-view :sha="sha" />
+    <commit-detail-view
+      :sha="sha"
+      :project-id="project.id"
+      :project-name="project.name"
+    />
   </div>
 </template>
 <style scoped lang="less">

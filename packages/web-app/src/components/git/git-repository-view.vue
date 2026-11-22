@@ -22,6 +22,8 @@ import GitHistoryView from './git-history-view.vue';
 import GitLocalChangesView from './git-local-changes-view.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
 import { GitView } from './git-navigation';
+import { provideReviewScope } from '../../review/review-scope';
+import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types';
 
 const props = defineProps<{ repo: GitRepoService; canGoBack: boolean }>();
 const emit = defineEmits<{ openRepository: [path: string]; back: [] }>();
@@ -41,7 +43,7 @@ const overviewError = ref('');
 const refreshKey = ref(0);
 const historyRefreshKey = ref(0);
 const selectedCommit = ref<string>();
-const selectedFile = ref<{ file: GitFileChange; staged: boolean }>();
+const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
 const unstagedSelection = createFileTreeSelection(['']);
 const stagedSelection = createFileTreeSelection(['']);
 let fileSelectionVersion = 0;
@@ -73,6 +75,31 @@ const references = computed(() => overview.value
     ...overview.value.remotes.flatMap((remote) => remote.branches),
   ]
   : []);
+const reviewScope = computed(() => ({
+  kind: ReviewScopeKind.worktree,
+  id: repo.repoPath,
+  name: repo.repoPath.replaceAll('\\', '/').split('/').at(-1)!,
+}));
+provideReviewScope(reviewScope, ({ source }) => {
+  if (source.comparison === ReviewComparison.commit) {
+    selectCommit(source.commit!);
+  } else {
+    view.value = GitView.localChanges;
+    const staged = source.comparison === ReviewComparison.staged;
+    selectedFile.value = { file: { path: source.path }, staged };
+    const selection = staged ? stagedSelection : unstagedSelection;
+    selection.state.replace(fileTreeSelectionKey('', source.path));
+  }
+});
+const reviewSource = computed<ReviewSource | undefined>(() => selectedFile.value
+  ? {
+    worktreePath: repo.repoPath,
+    projectName: reviewScope.value.name,
+    path: selectedFile.value.file.path,
+    comparison: selectedFile.value.staged ? ReviewComparison.staged : ReviewComparison.unstaged,
+    head: status.value.head,
+  }
+  : undefined);
 
 function applyStatus(state: WorktreeStatus) {
   status.value = state;
@@ -329,6 +356,7 @@ onBeforeUnmount(() => {
         :staged-selection="stagedSelection"
         :pending-paths="pendingIndexPaths"
         :diff="diff"
+        :review-source="reviewSource"
         :diff-error="diffError"
         :error="error"
         :busy="busy"
