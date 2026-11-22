@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { editor } from 'monaco-editor/editor';
-import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+import '../monaco-setup';
 const props = defineProps<{ content: string }>();
 const container = useTemplateRef<HTMLDivElement>('container');
 let codeEditor: editor.IStandaloneCodeEditor | undefined;
 let model: editor.ITextModel | undefined;
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 onMounted(() => {
   model = editor.createModel(props.content, 'plaintext');
   codeEditor = editor.create(container.value!, {

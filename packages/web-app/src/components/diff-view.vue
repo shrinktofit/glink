@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { diffLines } from 'diff';
 import { editor, Range } from 'monaco-editor/editor';
 import 'monaco-editor/features/diffEditor/register';
-import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+import '../monaco-setup';
 
 const props = withDefaults(defineProps<{
   original: string;
@@ -15,8 +15,6 @@ let diffEditor: editor.IStandaloneDiffEditor | undefined;
 let diffModel: editor.IDiffEditorViewModel | undefined;
 let originalModel: editor.ITextModel | undefined;
 let modifiedModel: editor.ITextModel | undefined;
-
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 onMounted(() => {
   diffEditor = editor.createDiffEditor(container.value!, {
