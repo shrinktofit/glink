@@ -25,6 +25,7 @@ async function testWindowControls() {
   const application = await App.start({
     glinkHome: join(directory, 'home'),
     webRoot,
+    cacheFrontendFiles: false,
     host: '127.0.0.1',
     port: 0,
     background: true,

@@ -25,6 +25,7 @@ describe('Glink application HTTP server with isolated data and frontend files', 
     server = await GlinkServer.start({
       glinkHome: join(directory, 'home'),
       webRoot,
+      cacheFrontendFiles: false,
       host: '127.0.0.1',
       port: 0,
     });
@@ -78,12 +79,83 @@ describe('Glink application HTTP server with isolated data and frontend files', 
     expect(post.headers.get('allow')).toBe('GET, HEAD');
   });
 
+  it('revalidates packaged HTML and leaves asset cache policy unchanged', async () => {
+    /// @case A packaged build serves files from a fixed catalog without sirv's dev defaults.
+    /// @expect HTML routes and 304 responses require validation; asset policy stays unchanged.
+    await server!.close();
+    server = await GlinkServer.start({
+      glinkHome: join(directory, 'home'),
+      webRoot,
+      cacheFrontendFiles: true,
+      host: '127.0.0.1',
+      port: 0,
+    });
+    for (const path of [
+      '',
+      'index.html',
+      'workspace/Example',
+      'worktree/C%3A%2Fexample',
+      'other',
+    ]) {
+      const url = new URL(path, server.url);
+      const page = await fetch(url);
+      expect(page.headers.get('cache-control'), path).toBe('no-cache');
+      const revalidated = await fetch(url, {
+        headers: { 'If-None-Match': page.headers.get('etag')! },
+      });
+      expect(revalidated.status, path).toBe(304);
+      expect(revalidated.headers.get('cache-control'), path).toBe('no-cache');
+      const head = await fetch(url, { method: 'HEAD' });
+      expect(head.headers.get('cache-control'), path).toBe('no-cache');
+    }
+    const asset = await fetch(new URL('assets/worker.js', server.url));
+    expect(asset.headers.get('cache-control')).toBeNull();
+  });
+
+  it('revalidates a changed HTML entry against its current file metadata', async () => {
+    /// @case A frontend rebuild replaces index.html while the application keeps running.
+    /// @expect Deep-route reloads get the updated HTML, ETag and content length.
+    const url = new URL('workspace/Rebuild.v2', server!.url);
+    const previous = await fetch(url);
+    await previous.text();
+    const html = '<html><title>Rebuilt Glink frontend</title><body>New build</body></html>';
+    await writeFile(join(webRoot, 'index.html'), html);
+    const updated = await fetch(url, {
+      headers: { 'If-None-Match': previous.headers.get('etag')! },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get('etag')).not.toBe(previous.headers.get('etag'));
+    expect(updated.headers.get('content-length')).toBe(String(Buffer.byteLength(html)));
+    expect(await updated.text()).toBe(html);
+  });
+
+  it('serves newly built assets without retaining deleted file entries', async () => {
+    /// @case Rebuilding the running app replaces its asset directory and hashed filenames.
+    /// @expect New scripts and styles load, and removed assets return 404 without SPA fallback.
+    await rm(join(webRoot, 'assets'), { recursive: true });
+    await mkdir(join(webRoot, 'assets'));
+    const script = 'document.body.dataset.build = "updated";';
+    await writeFile(join(webRoot, 'assets/entry-new.js'), script);
+    await writeFile(join(webRoot, 'assets/style-new.css'), 'body { color: blue; }');
+    const asset = await fetch(new URL('assets/entry-new.js', server!.url));
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toMatch(/javascript/);
+    expect(asset.headers.get('cache-control')).toBe('no-cache');
+    expect(await asset.text()).toBe(script);
+    const style = await fetch(new URL('assets/style-new.css', server!.url));
+    expect(style.status).toBe(200);
+    expect(style.headers.get('content-type')).toMatch(/css/);
+    expect(await style.text()).toBe('body { color: blue; }');
+    expect((await fetch(new URL('assets/worker.js', server!.url))).status).toBe(404);
+  });
+
   it('surfaces a port conflict without disturbing the running service', async () => {
     /// @case Another application server attempts to bind the existing server port.
     /// @expect The second start fails and the original service remains available.
     await expect(GlinkServer.start({
       glinkHome: join(directory, 'other-home'),
       webRoot,
+      cacheFrontendFiles: false,
       host: '127.0.0.1',
       port: Number(new URL(server!.url).port),
     })).rejects.toMatchObject({ code: 'EADDRINUSE' });

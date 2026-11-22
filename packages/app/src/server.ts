@@ -9,6 +9,7 @@ import { createGlinkRequestHandler } from './workspace/workspace-request-handler
 export interface GlinkServerOptions {
   glinkHome: string;
   webRoot: string;
+  cacheFrontendFiles: boolean;
   host: string;
   port: number;
 }
@@ -21,6 +22,8 @@ export class GlinkServer {
     }
     const api = await createGlinkRequestHandler({ glinkHome: options.glinkHome });
     const assets = sirv(options.webRoot, {
+      // Source checkouts rebuild in place; packaged frontend files stay fixed for this process.
+      dev: !options.cacheFrontendFiles,
       single: true,
       etag: true,
       ignores: [/^\/assets(?:\/|$)/],
@@ -34,6 +37,10 @@ export class GlinkServer {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         response.writeHead(405, { Allow: 'GET, HEAD' }).end();
         return;
+      }
+      // Vite assets are content-hashed; HTML entries must discover the current build.
+      if (!pathname.startsWith('/assets/')) {
+        response.setHeader('Cache-Control', 'no-cache');
       }
       // Router parameters may contain dots and encoded slashes; they are not asset paths.
       const originalUrl = request.url;

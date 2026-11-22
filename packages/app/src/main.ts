@@ -31,6 +31,7 @@ try {
         ...options,
         glinkHome: join(homedir(), '.glink'),
         webRoot: join(app.getAppPath(), 'lib/web'),
+        cacheFrontendFiles: app.isPackaged,
         iconPath: join(app.getAppPath(), 'assets/icon.png'),
         preloadPath: join(app.getAppPath(), 'lib/preload.cjs'),
       });
