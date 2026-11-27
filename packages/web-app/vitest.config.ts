@@ -4,6 +4,7 @@ import vue from '@vitejs/plugin-vue';
 export default defineConfig({
   plugins: [vue()],
   test: {
+    server: { deps: { inline: ['vuetify'] } },
     // Component tests use the browser environment's storage, not Node's file-backed storage.
     execArgv: ['--no-experimental-webstorage'],
     environment: 'node',

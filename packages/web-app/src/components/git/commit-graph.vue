@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
-import { commitGraphLimit, type GitCommit, type GitReference } from '@glink/protocol/git';
+import { commitGraphLimit, type GitCommit } from '@glink/protocol/git';
+import type { GitReferenceLabel } from './git-navigation';
 import { gitRepoServiceKey } from '../../git/git-repo-service';
 import GitCommitContextMenu from './git-commit-context-menu.vue';
 
 const props = withDefaults(defineProps<{
   maxCommits?: number;
   refreshKey?: number;
-  references?: GitReference[];
+  references?: GitReferenceLabel[];
   checkoutDisabled?: boolean;
   head?: string;
   branch?: string;
@@ -23,8 +24,19 @@ const emit = defineEmits<{
   select: [commit: GitCommit];
   loaded: [commits: GitCommit[]];
   checkout: [sha: string];
+  deleteBranch: [branch: string];
 }>();
 const context = ref<{ sha: string; x: number; y: number }>();
+const contextBranches = computed(() => props.references
+  .filter((reference) => reference.sha === context.value?.sha
+    && reference.ref.startsWith('refs/heads/'))
+  .map((reference) => reference.ref.slice('refs/heads/'.length))
+  .sort((left, right) => left.localeCompare(right)));
+
+function deleteBranch(branch: string) {
+  context.value = undefined;
+  emit('deleteBranch', branch);
+}
 
 function openContextMenu(event: MouseEvent, commit: GitCommit) {
   selectCommit(commit);
@@ -103,10 +115,13 @@ const colors = [
   '#4a9bc6',
 ];
 const referencesBySha = computed(() => {
-  const map = new Map<string, GitReference[]>();
+  const map = new Map<string, GitReferenceLabel[]>();
   for (const reference of props.references) {
     const group = map.get(reference.sha) ?? [];
-    group.push({ ...reference, current: reference.current && reference.name === props.branch });
+    group.push({
+      ...reference,
+      current: reference.current && reference.ref === `refs/heads/${props.branch}`,
+    });
     map.set(reference.sha, group);
   }
   return map;
@@ -252,7 +267,7 @@ const graph = computed(() => {
               >HEAD</span>
               <span
                 v-for="reference in referencesBySha.get(row.commit.sha)"
-                :key="reference.name"
+                :key="reference.ref"
                 class="reference"
                 :class="{ current: reference.current }"
               >{{ reference.current ? '✓ ' : '' }}{{ reference.name }}</span>
@@ -282,8 +297,11 @@ const graph = computed(() => {
       :y="context.y"
       :sha="context.sha"
       :checkout-disabled="checkoutDisabled || (!branch && context.sha === head)"
+      :branches="contextBranches"
+      :branch-actions-disabled="checkoutDisabled"
       @close="context = undefined"
       @checkout="checkoutCommit"
+      @delete-branch="deleteBranch"
     />
   </section>
 </template>

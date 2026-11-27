@@ -2,7 +2,7 @@
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import {
   worktreePreflightChecks,
-  WorktreePreflightState,
+  PreflightState,
   WorktreeDeletionPhase,
   worktreeDeletionPhaseDescriptions,
   type WorktreePreflightProgress,
@@ -12,6 +12,7 @@ import {
 } from '@glink/protocol/git';
 import { appKey } from '../../app-context';
 import { RouteName } from '../../router';
+import PreflightChecks from '../preflight-checks.vue';
 
 const props = defineProps<{ path: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -29,7 +30,7 @@ const targetProgress = ref<Record<string, WorktreeDeletionProgress>>({});
 let controller: AbortController | undefined;
 const canDelete = computed(() => !!plan.value && !loading.value && !working.value
   && checks.value.every((check) =>
-    check.state === WorktreePreflightState.ok || check.state === WorktreePreflightState.warn));
+    check.state === PreflightState.ok || check.state === PreflightState.warn));
 const completed = computed(() => result.value?.deleted.length ?? progress.value?.completed ?? 0);
 const executionRows = computed(() => executionPlan.value?.worktrees.map((target) => {
   const update = targetProgress.value[target.path];
@@ -43,14 +44,14 @@ const executionRows = computed(() => executionPlan.value?.worktrees.map((target)
     path: target.path,
     name: reference?.projectName ?? target.path.replaceAll('\\', '/').split('/').at(-1),
     state: phase === WorktreeDeletionPhase.deleted
-      ? WorktreePreflightState.ok
+      ? PreflightState.ok
       : phase === WorktreeDeletionPhase.failed
-        ? WorktreePreflightState.error
+        ? PreflightState.error
         : interrupted
-          ? WorktreePreflightState.warn
+          ? PreflightState.warn
           : phase === WorktreeDeletionPhase.queued
-            ? WorktreePreflightState.pending
-            : WorktreePreflightState.inProgress,
+            ? PreflightState.pending
+            : PreflightState.inProgress,
     description: interrupted
       ? `进度中断，最后收到：${worktreeDeletionPhaseDescriptions[phase]}`
       : result.value && phase === WorktreeDeletionPhase.queued
@@ -78,7 +79,7 @@ async function prepare() {
   controller = request;
   checks.value = worktreePreflightChecks.map((check) => ({
     id: check.id,
-    state: WorktreePreflightState.pending,
+    state: PreflightState.pending,
   }));
   loading.value = true;
   error.value = '';
@@ -99,13 +100,13 @@ async function prepare() {
   } catch (cause: unknown) {
     if (!request.signal.aborted) {
       error.value = String(cause);
-      if (!checks.value.some((check) => check.state === WorktreePreflightState.error)) {
+      if (!checks.value.some((check) => check.state === PreflightState.error)) {
         const active = checks.value.find((check) =>
-          check.state === WorktreePreflightState.inProgress)
-        ?? checks.value.find((check) => check.state === WorktreePreflightState.pending);
+          check.state === PreflightState.inProgress)
+        ?? checks.value.find((check) => check.state === PreflightState.pending);
         if (active) {
           checks.value = checks.value.map((check) => check.id === active.id
-            ? { ...check, state: WorktreePreflightState.error, detail: String(cause) }
+            ? { ...check, state: PreflightState.error, detail: String(cause) }
             : check);
         }
       }
@@ -207,45 +208,12 @@ onMounted(() => {
       >
         正在检查工作树和所有工作区引用…
       </p>
-      <ol
-        class="progress-list"
-        aria-label="删除预检进度"
-        aria-live="polite"
-      >
-        <li
-          v-for="check in checks"
-          :key="check.id"
-          :class="check.state"
-        >
-          <div class="check-heading">
-            <v-progress-circular
-              v-if="check.state === WorktreePreflightState.inProgress"
-              indeterminate
-              :size="16"
-              :width="2"
-              aria-label="正在检查"
-            />
-            <span
-              v-else
-              class="check-icon"
-              aria-hidden="true"
-            >{{
-              check.state === WorktreePreflightState.pending ? '●'
-              : check.state === WorktreePreflightState.ok ? '✓'
-                : check.state === WorktreePreflightState.warn ? '⚠' : '✕'
-            }}</span>
-            <span>{{
-              worktreePreflightChecks.find((item) => item.id === check.id)!.description
-            }}</span>
-          </div>
-          <p
-            v-if="check.detail"
-            class="check-detail"
-          >
-            {{ check.detail }}
-          </p>
-        </li>
-      </ol>
+      <preflight-checks
+        :checks="checks.map((check) => ({
+          ...check,
+          description: worktreePreflightChecks.find((item) => item.id === check.id)!.description,
+        }))"
+      />
       <template v-if="plan">
         <p class="warning">
           此操作不可撤销。未提交修改、未跟踪文件及被忽略文件都会被删除。
@@ -305,7 +273,7 @@ onMounted(() => {
         >
           <div class="check-heading">
             <v-progress-circular
-              v-if="target.state === WorktreePreflightState.inProgress"
+              v-if="target.state === PreflightState.inProgress"
               indeterminate
               :size="16"
               :width="2"
@@ -316,9 +284,9 @@ onMounted(() => {
               class="check-icon"
               aria-hidden="true"
             >{{
-              target.state === WorktreePreflightState.pending ? '●'
-              : target.state === WorktreePreflightState.ok ? '✓'
-                : target.state === WorktreePreflightState.warn ? '⚠' : '✕'
+              target.state === PreflightState.pending ? '●'
+              : target.state === PreflightState.ok ? '✓'
+                : target.state === PreflightState.warn ? '⚠' : '✕'
             }}</span>
             <strong>{{ target.name }}</strong>
           </div>

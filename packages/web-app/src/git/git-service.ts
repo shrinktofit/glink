@@ -27,10 +27,53 @@ import {
   type GitCheckoutInput,
   type GitCheckoutResult,
   type GitCheckoutFailure,
+  branchDeletionPath,
+  type BranchDeletionEvent,
+  type BranchDeletionPlan,
+  type BranchDeletionProgress,
+  type BranchDeletionResult,
 } from '@glink/protocol/git';
 import { GitCheckoutError } from './git-checkout-error';
+import { readJsonEvents } from '../read-json-events';
 
 export class GitService {
+  async planBranchDeletion(
+    repoPath: string,
+    branch: string,
+    onProgress: (progress: BranchDeletionProgress) => void,
+    signal: AbortSignal,
+  ): Promise<BranchDeletionPlan> {
+    const response = await fetch(`${branchDeletionPath}/preflight`, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, branch }),
+    });
+    const interrupted = '分支预检连接提前结束，请重新检查。';
+    let plan: BranchDeletionPlan | undefined;
+    for await (const event of readJsonEvents<BranchDeletionEvent>(response, interrupted)) {
+      if ('progress' in event) {
+        onProgress(event.progress);
+      } else if ('plan' in event) {
+        plan = event.plan;
+      } else {
+        throw new Error(event.error);
+      }
+    }
+    if (!plan) {
+      throw new Error(interrupted);
+    }
+    return plan;
+  }
+
+  deleteBranch(token: string) {
+    return this._request<BranchDeletionResult>(`${branchDeletionPath}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+  }
+
   prepareCheckout(repoPath: string, target: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ repoPath, target });
     return this._request<GitCheckoutPlan>(`${gitCheckoutPlanPath}?${query}`, { signal });

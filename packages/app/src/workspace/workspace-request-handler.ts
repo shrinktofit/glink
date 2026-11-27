@@ -1,9 +1,12 @@
 import { toolsPath } from '@glink/protocol/tools';
 import { executeWorkspaceTool } from '../tools/workspace-tools.ts';
 import { WorktreeDeletionService } from './worktree-deletion-service.ts';
+import { BranchDeletionService } from './branch-deletion-service.ts';
 import { WorktreeRemovalError } from '../git/worktree-removal.ts';
 import {
   worktreeDeletionPath,
+  branchDeletionPath,
+  type BranchDeletionEvent,
   type WorktreePreflightEvent,
   type WorktreeDeletionEvent,
 } from '@glink/protocol/git';
@@ -50,6 +53,61 @@ async function body<T>(request: IncomingMessage): Promise<T> {
 export async function createGlinkRequestHandler(options: { glinkHome: string }) {
   const store = await WorkspaceStore.open(options.glinkHome);
   const deletion = new WorktreeDeletionService(store);
+  const branchDeletion = new BranchDeletionService(store);
+
+  async function branchDeletionRequest(
+    request: IncomingMessage, response: ServerResponse, url: URL,
+  ) {
+    if (url.pathname !== `${branchDeletionPath}/preflight`
+      && url.pathname !== `${branchDeletionPath}/execute`) {
+      throw new WorkspaceError('Endpoint not found.', 404);
+    }
+    if (request.method !== 'POST') {
+      response.writeHead(405, { Allow: 'POST' }).end();
+      return;
+    }
+    const input = await body<{
+      repoPath?: unknown;
+      branch?: unknown;
+      token?: unknown;
+    } | undefined>(request);
+    if (url.pathname === `${branchDeletionPath}/execute`) {
+      if (typeof input?.token !== 'string' || !input.token) {
+        throw new WorkspaceError('A confirmation token is required.');
+      }
+      const result = await branchDeletion.delete(input.token);
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        .end(JSON.stringify(result));
+      return;
+    }
+    if (typeof input?.repoPath !== 'string' || !input.repoPath
+      || typeof input.branch !== 'string' || !input.branch) {
+      throw new WorkspaceError('repoPath and branch are required.');
+    }
+    const signal = readRequestSignal(response);
+    response.writeHead(200, {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    });
+    response.flushHeaders();
+    const send = (event: BranchDeletionEvent) => {
+      if (!response.destroyed) {
+        response.write(JSON.stringify(event) + '\n');
+      }
+    };
+    try {
+      const plan = await branchDeletion.plan(
+        input.repoPath, input.branch, (progress) => send({ progress }), signal,
+      );
+      send({ plan });
+    } catch (error: unknown) {
+      if (!signal.aborted) {
+        send({ error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    response.end();
+  }
 
   function sendErrorResponse(response: ServerResponse, error: unknown) {
     if (response.destroyed) {
@@ -268,6 +326,12 @@ export async function createGlinkRequestHandler(options: { glinkHome: string }) 
 
   return (request: IncomingMessage, response: ServerResponse): void => {
     const url = new URL(request.url ?? '/', 'http://localhost');
+    if (url.pathname.startsWith(`${branchDeletionPath}/`)) {
+      branchDeletionRequest(request, response, url).catch((error: unknown) => {
+        sendErrorResponse(response, error);
+      });
+      return;
+    }
     if (url.pathname === toolsPath || url.pathname.startsWith(`${toolsPath}/`)) {
       toolRequest(request, response, url).catch((error: unknown) => {
         sendErrorResponse(response, error);

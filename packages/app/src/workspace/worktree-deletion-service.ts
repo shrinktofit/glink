@@ -1,6 +1,6 @@
 import {
   WorktreePreflightCheck,
-  WorktreePreflightState,
+  PreflightState,
   WorktreeDeletionPhase,
   type WorktreeDeletionProgress,
   type WorktreePreflightProgress,
@@ -34,7 +34,7 @@ export class WorktreeDeletionService {
   ) {
     let active = WorktreePreflightCheck.topology;
     const report = (progress: WorktreePreflightProgress) => {
-      if (progress.state === WorktreePreflightState.inProgress) {
+      if (progress.state === PreflightState.inProgress) {
         active = progress.id;
       }
       onProgress?.(progress);
@@ -53,7 +53,7 @@ export class WorktreeDeletionService {
       return prepared.plan;
     } catch (error: unknown) {
       if (!signal?.aborted) {
-        report({ id: active, state: WorktreePreflightState.error, detail: String(error) });
+        report({ id: active, state: PreflightState.error, detail: String(error) });
       }
       throw error;
     }
@@ -165,13 +165,13 @@ export class WorktreeDeletionService {
   private async _prepare(
     path: string, report?: (progress: WorktreePreflightProgress) => void, signal?: AbortSignal,
   ): Promise<PreparedDeletion> {
-    report?.({ id: WorktreePreflightCheck.topology, state: WorktreePreflightState.inProgress });
+    report?.({ id: WorktreePreflightCheck.topology, state: PreflightState.inProgress });
     const targets = await inspectRemoval(path, signal);
     if (targets.some((target) => containsPath(target.path, this._store.home))) {
       throw new WorktreeRemovalError('删除范围包含 Glink Home，不能删除。');
     }
-    report?.({ id: WorktreePreflightCheck.topology, state: WorktreePreflightState.ok });
-    report?.({ id: WorktreePreflightCheck.references, state: WorktreePreflightState.inProgress });
+    report?.({ id: WorktreePreflightCheck.topology, state: PreflightState.ok });
+    report?.({ id: WorktreePreflightCheck.references, state: PreflightState.inProgress });
     const catalog = await this._store.catalog();
     const documents: WorkspaceDocument[] = [];
     for (const workspace of catalog.workspaces) {
@@ -206,8 +206,8 @@ export class WorktreeDeletionService {
     // Saving any workspace can reorder the catalog without changing deletion authorization.
     references.sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)
       || a.projectId.localeCompare(b.projectId));
-    report?.({ id: WorktreePreflightCheck.references, state: WorktreePreflightState.ok });
-    report?.({ id: WorktreePreflightCheck.review, state: WorktreePreflightState.inProgress });
+    report?.({ id: WorktreePreflightCheck.references, state: PreflightState.ok });
+    report?.({ id: WorktreePreflightCheck.review, state: PreflightState.inProgress });
     const warnings = targets.flatMap((target) => [
       ...(target.main ? [`${target.path}：将删除本地仓库数据。`] : []),
       ...(target.changes ? [`${target.path}：存在未提交或未跟踪的修改。`] : []),
@@ -216,7 +216,7 @@ export class WorktreeDeletionService {
         : []),
     ]);
     report?.({ id: WorktreePreflightCheck.review,
-      state: warnings.length ? WorktreePreflightState.warn : WorktreePreflightState.ok,
+      state: warnings.length ? PreflightState.warn : PreflightState.ok,
       detail: warnings.length ? warnings.join('\n') : undefined });
     return {
       targets,

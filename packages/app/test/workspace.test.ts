@@ -20,7 +20,7 @@ import process from 'node:process';
 import {
   GitRevisionKind,
   WorktreePreflightCheck,
-  WorktreePreflightState,
+  PreflightState,
   type GitReferenceOption,
   type WorktreeDeletionPlan,
   type WorktreeDeletionEvent,
@@ -555,7 +555,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     const events = await preflight(linked);
     const review = events.flatMap((event) => 'progress' in event ? [event.progress] : [])
       .filter((progress) => progress.id === WorktreePreflightCheck.review).at(-1);
-    expect(review?.state).toBe(kept ? WorktreePreflightState.ok : WorktreePreflightState.warn);
+    expect(review?.state).toBe(kept ? PreflightState.ok : PreflightState.warn);
     const plan = events.flatMap((event) => 'plan' in event ? [event.plan] : [])[0];
     expect(plan).toBeDefined();
     expect(plan.worktrees[0].survivingRefs).toEqual(kept ? [ref] : []);
@@ -579,7 +579,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     const events = await preflight(linked);
     const review = events.flatMap((event) => 'progress' in event ? [event.progress] : [])
       .filter((progress) => progress.id === WorktreePreflightCheck.review).at(-1);
-    expect(review?.state).toBe(WorktreePreflightState.ok);
+    expect(review?.state).toBe(PreflightState.ok);
     const plan = events.flatMap((event) => 'plan' in event ? [event.plan] : [])[0];
     expect(plan.worktrees[0].survivingRefs).toEqual(['refs/heads/main']);
   }, 20000);
@@ -592,7 +592,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     const events = await preflight(main);
     const review = events.flatMap((event) => 'progress' in event ? [event.progress] : [])
       .filter((progress) => progress.id === WorktreePreflightCheck.review).at(-1);
-    expect(review?.state).toBe(WorktreePreflightState.warn);
+    expect(review?.state).toBe(PreflightState.warn);
     expect(review?.detail).toContain('将删除本地仓库数据');
     const plan = events.flatMap((event) => 'plan' in event ? [event.plan] : [])[0];
     expect(plan.worktrees[0].survivingRefs).toEqual([]);
@@ -607,7 +607,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     const events = await preflight(linked);
     const review = events.flatMap((event) => 'progress' in event ? [event.progress] : [])
       .filter((progress) => progress.id === WorktreePreflightCheck.review).at(-1);
-    expect(review?.state).toBe(WorktreePreflightState.ok);
+    expect(review?.state).toBe(PreflightState.ok);
     const plan = events.flatMap((event) => 'plan' in event ? [event.plan] : [])[0];
     expect(plan.worktrees[0].head).toBeUndefined();
     expect(plan.worktrees[0].survivingRefs).toEqual([]);

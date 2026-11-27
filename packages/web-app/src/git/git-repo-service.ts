@@ -4,6 +4,7 @@ import {
   type GitCommitInput,
   type GitIndexAction,
   type GitCheckoutInput,
+  type BranchDeletionProgress,
 } from '@glink/protocol/git';
 import type { GitService } from './git-service';
 
@@ -17,6 +18,16 @@ export class GitRepoService {
 
   readonly repoPath: string;
   readonly gitService: GitService;
+
+  planBranchDeletion(
+    branch: string, onProgress: (progress: BranchDeletionProgress) => void, signal: AbortSignal,
+  ) {
+    return this.gitService.planBranchDeletion(this.repoPath, branch, onProgress, signal);
+  }
+
+  deleteBranch(token: string) {
+    return this.gitService.deleteBranch(token);
+  }
 
   prepareCheckout(target: string, signal?: AbortSignal) {
     return this.gitService.prepareCheckout(this.repoPath, target, signal);

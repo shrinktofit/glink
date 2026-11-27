@@ -1,3 +1,4 @@
+import { readJsonEvents } from '../read-json-events';
 import {
   worktreeDeletionPath,
   type WorktreeDeletionPlan,
@@ -48,7 +49,7 @@ export class WorkspaceService {
     });
     const interrupted = '预检连接提前结束，请重新检查。';
     let plan: WorktreeDeletionPlan | undefined;
-    for await (const event of WorkspaceService._readEvents<WorktreePreflightEvent>(
+    for await (const event of readJsonEvents<WorktreePreflightEvent>(
       response, interrupted,
     )) {
       if ('progress' in event) {
@@ -77,7 +78,7 @@ export class WorkspaceService {
       throw new Error(interrupted, { cause });
     });
     let result: WorktreeDeletionResult | undefined;
-    for await (const event of WorkspaceService._readEvents<WorktreeDeletionEvent>(
+    for await (const event of readJsonEvents<WorktreeDeletionEvent>(
       response, interrupted,
     )) {
       if ('progress' in event) {
@@ -223,37 +224,6 @@ export class WorkspaceService {
 
   commit(id: string, input: WorkspaceCommitInput) {
     return this._request<WorkspaceCommitResult>(id, '/commit', 'POST', input);
-  }
-
-  private static async* _readEvents<T>(response: Response, interrupted: string) {
-    if (!response.ok) {
-      throw new Error((await response.json() as { error: string }).error);
-    }
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        buffer += decoder.decode(value, { stream: !done });
-        let newline: number;
-        while ((newline = buffer.indexOf('\n')) >= 0) {
-          const event = JSON.parse(buffer.slice(0, newline)) as T;
-          buffer = buffer.slice(newline + 1);
-          yield event;
-        }
-        if (done) {
-          break;
-        }
-      }
-    } catch (cause: unknown) {
-      throw new Error(interrupted, { cause });
-    } finally {
-      reader.releaseLock();
-    }
-    if (buffer.trim()) {
-      throw new Error(interrupted);
-    }
   }
 
   private static async _request<T>(

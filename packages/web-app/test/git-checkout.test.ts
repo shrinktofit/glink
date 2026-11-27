@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import './setup-vuetify';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GitCheckoutIssue,
   type GitCheckoutPlan,
@@ -16,14 +17,6 @@ import GitRepositoryView from '../src/components/git/git-repository-view.vue';
 
 enableAutoUnmount(afterEach);
 afterEach(() => vi.unstubAllGlobals());
-// happy-dom implements dialogs but not the native popover API used by command menus.
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'showPopover', {
-    configurable: true,
-    value: vi.fn(),
-  });
-});
-afterAll(() => Reflect.deleteProperty(HTMLElement.prototype, 'showPopover'));
 
 const oldHead = 'a'.repeat(40);
 const target = 'b'.repeat(40);

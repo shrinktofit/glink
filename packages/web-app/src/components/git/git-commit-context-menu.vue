@@ -1,89 +1,124 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { useTemplateRef } from 'vue';
+import { VMenu } from 'vuetify/components/VMenu';
+import { VList } from 'vuetify/components/VList';
 import { copyText } from '../../copy-text';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   x: number;
   y: number;
   sha: string;
   checkoutDisabled: boolean;
-}>();
-const emit = defineEmits<{ close: []; checkout: [] }>();
-const menu = useTemplateRef<HTMLDivElement>('menu');
-const position = ref({ left: '0px', top: '0px' });
-const events = new AbortController();
+  branches?: readonly string[];
+  branchActionsDisabled?: boolean;
+}>(), { branches: () => [], branchActionsDisabled: false });
+const emit = defineEmits<{ close: []; checkout: []; deleteBranch: [branch: string] }>();
+const menu = useTemplateRef<InstanceType<typeof VList>>('menu');
 
 async function copySha() {
   // Start copying during the gesture, while the menu still exists for the DOM copy path.
-  const copying = copyText(props.sha, menu.value!);
+  const copying = copyText(props.sha, menu.value!.$el as HTMLElement);
   emit('close');
   try {
     await copying;
   } catch { /* Copy failures intentionally remain silent. */ }
 }
-
-function navigate(event: KeyboardEvent) {
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    const buttons = [...menu.value!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const offset = event.key === 'ArrowDown' ? 1 : buttons.length - 1;
-    buttons[(index + offset) % buttons.length].focus();
-  }
-}
-
-async function place() {
-  await nextTick();
-  const bounds = menu.value!.getBoundingClientRect();
-  position.value = {
-    left: `${Math.max(4, Math.min(props.x, window.innerWidth - bounds.width - 4))}px`,
-    top: `${Math.max(4, Math.min(props.y, window.innerHeight - bounds.height - 4))}px`,
-  };
-}
-
-onMounted(() => {
-  menu.value!.showPopover();
-  void place();
-  (menu.value!.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? menu.value!).focus();
-  window.addEventListener('resize', () => emit('close'), { signal: events.signal });
-  document.addEventListener('scroll', () => emit('close'), {
-    capture: true,
-    signal: events.signal,
-  });
-});
-watch(() => [props.x, props.y], place);
-onUnmounted(() => events.abort());
 </script>
 
 <template>
-  <div
-    ref="menu"
-    class="commit-menu command-menu"
-    popover="auto"
-    role="menu"
-    aria-label="提交操作"
-    tabindex="-1"
-    :style="position"
-    @toggle="$event.newState === 'closed' && emit('close')"
-    @keydown="navigate"
+  <v-menu
+    :model-value="true"
+    :target="[x, y]"
+    context-menu
+    location="bottom start"
+    content-class="command-menu-overlay"
+    :transition="false"
+    @update:model-value="!$event && emit('close')"
   >
-    <button
-      role="menuitem"
-      :disabled="checkoutDisabled"
-      @click="!checkoutDisabled && emit('checkout')"
+    <v-list
+      ref="menu"
+      class="commit-menu command-menu"
+      role="menu"
+      aria-label="提交操作"
     >
-      检出此提交（分离HEAD）
-    </button>
-    <hr role="separator">
-    <button
-      role="menuitem"
-      @click="copySha"
-    >
-      复制 Commit SHA
-    </button>
-  </div>
+      <button
+        role="menuitem"
+        :disabled="checkoutDisabled"
+        @click="!checkoutDisabled && emit('checkout')"
+      >
+        检出此提交（分离HEAD）
+      </button>
+      <hr role="separator">
+      <button
+        role="menuitem"
+        @click="copySha"
+      >
+        复制 Commit SHA
+      </button>
+      <template v-if="branches.length">
+        <hr role="separator">
+        <div
+          class="menu-heading"
+          role="presentation"
+        >
+          分支
+        </div>
+        <v-menu
+          v-for="branch in branches"
+          :key="branch"
+          submenu
+          open-on-hover
+          :open-on-click="true"
+          :open-on-focus="false"
+          :disabled="branchActionsDisabled"
+          :open-delay="120"
+          :transition="false"
+          content-class="command-menu-overlay"
+        >
+          <template #activator="{ props: activatorProps }">
+            <button
+              v-bind="activatorProps"
+              class="branch-action"
+              role="menuitem"
+              :aria-label="`分支 ${branch}`"
+              :disabled="branchActionsDisabled"
+            >
+              <span>{{ branch }}</span>
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="m6 4 4 4-4 4"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+              </svg>
+            </button>
+          </template>
+          <v-list
+            class="command-menu"
+            role="menu"
+            :aria-label="`分支 ${branch} 操作`"
+          >
+            <button
+              role="menuitem"
+              :disabled="branchActionsDisabled"
+              @click="!branchActionsDisabled && emit('deleteBranch', branch)"
+            >
+              删除分支…
+            </button>
+          </v-list>
+        </v-menu>
+      </template>
+    </v-list>
+  </v-menu>
 </template>
 
 <style scoped lang="less">
-.commit-menu { position: fixed; inset: auto; margin: 0; }
+.menu-heading { padding: .25em .75em; color: #747b86; font-size: .9em; }
+.branch-action { gap: 1em; }
+.branch-action span { overflow: hidden; text-overflow: ellipsis; }
+.branch-action svg { width: 12px; height: 12px; flex-shrink: 0; margin-left: auto; }
 </style>

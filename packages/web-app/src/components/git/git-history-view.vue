@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import type { GitCommit, GitReference } from '@glink/protocol/git';
+import type { GitCommit } from '@glink/protocol/git';
+import type { GitReferenceLabel } from './git-navigation';
 import SplitPane from '../split-pane.vue';
 import CommitGraph from './commit-graph.vue';
 import CommitDetailView from './commit-detail-view.vue';
 
 defineProps<{
   refreshKey: number;
-  references: GitReference[];
+  references: GitReferenceLabel[];
   checkoutDisabled: boolean;
   head?: string;
   branch?: string;
 }>();
-const emit = defineEmits<{ checkout: [sha: string] }>();
+const emit = defineEmits<{ checkout: [sha: string]; deleteBranch: [branch: string] }>();
 const selected = defineModel<string>();
 const rows = ref(0.5);
 
@@ -40,6 +41,7 @@ function loaded(commits: GitCommit[]) {
         :branch="branch"
         @loaded="loaded"
         @checkout="emit('checkout', $event)"
+        @delete-branch="emit('deleteBranch', $event)"
       />
     </template>
     <template #second>

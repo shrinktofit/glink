@@ -1,3 +1,5 @@
+import type { PreflightState } from './preflight';
+
 export const worktreeDeletionPath = '/api/worktree-deletion';
 
 export interface WorktreeDeletionTarget {
@@ -76,13 +78,6 @@ export enum WorktreePreflightCheck {
   references = 'references',
   review = 'review',
 }
-export enum WorktreePreflightState {
-  pending = 'pending',
-  inProgress = 'in-progress',
-  ok = 'ok',
-  warn = 'warn',
-  error = 'error',
-}
 export const worktreePreflightChecks = [
   { id: WorktreePreflightCheck.topology, description: '检查工作树、递归子模块及 Git 数据归属' },
   { id: WorktreePreflightCheck.references, description: '检查所有工作区的引用及项目依赖' },
@@ -90,7 +85,7 @@ export const worktreePreflightChecks = [
 ];
 export interface WorktreePreflightProgress {
   id: WorktreePreflightCheck;
-  state: WorktreePreflightState;
+  state: PreflightState;
   detail?: string;
 }
 export type WorktreePreflightEvent = { progress: WorktreePreflightProgress }

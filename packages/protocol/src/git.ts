@@ -1,5 +1,7 @@
 export * from './worktree-deletion';
 export * from './git-checkout';
+export * from './preflight';
+export * from './branch-deletion';
 export const commitGraphPath = '/api/git/commits';
 export const commitGraphLimit = 500;
 export const worktreeStatusPath = '/api/git/status';

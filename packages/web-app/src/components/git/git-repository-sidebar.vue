@@ -15,13 +15,19 @@ const props = defineProps<{
   canGoBack: boolean;
 }>();
 const app = inject(appKey)!;
-const context = ref<{ path: string; x: number; y: number }>();
+enum SidebarMenuKind {
+  worktree = 'worktree',
+  branch = 'branch',
+}
+const context = ref<({ kind: SidebarMenuKind.worktree; path: string }
+  | { kind: SidebarMenuKind.branch; branch: string }) & { x: number; y: number }>();
 const view = defineModel<GitView>({ required: true });
 const emit = defineEmits<{
   refresh: [];
   openRepository: [path: string];
   selectCommit: [sha: string];
   back: [];
+  deleteBranch: [branch: string];
 }>();
 const filter = ref('');
 const name = computed(() => props.repoPath.split(/[\\/]/).at(-1));
@@ -51,7 +57,17 @@ const submodules = computed(() => props.overview?.submodules.filter((entry) => {
 
 function showWorktreeMenu(event: MouseEvent, path: string) {
   context.value = {
+    kind: SidebarMenuKind.worktree,
     path,
+    x: Math.min(event.clientX, window.innerWidth - 200),
+    y: Math.min(event.clientY, window.innerHeight - 60),
+  };
+}
+
+function showBranchMenu(event: MouseEvent, branch: GitReference) {
+  context.value = {
+    kind: SidebarMenuKind.branch,
+    branch: branch.name,
     x: Math.min(event.clientX, window.innerWidth - 200),
     y: Math.min(event.clientY, window.innerHeight - 60),
   };
@@ -153,6 +169,7 @@ function selectReference(reference: GitReference) {
           :multiple="false"
           aria-label="Branches"
           @select="selectReference"
+          @contextmenu="showBranchMenu"
         >
           <template #prefix="{ item }">
             <span
@@ -239,12 +256,22 @@ function selectReference(reference: GitReference) {
         @keydown.esc="context = undefined"
       >
         <button
+          v-if="context.kind === SidebarMenuKind.worktree"
           role="menuitem"
           class="danger"
           :disabled="busy"
           @click="app.deleteWorktreePath.value = context.path; context = undefined"
         >
           彻底删除工作树
+        </button>
+        <button
+          v-else
+          role="menuitem"
+          class="danger"
+          :disabled="busy"
+          @click="emit('deleteBranch', context.branch); context = undefined"
+        >
+          删除分支…
         </button>
       </div>
     </template>

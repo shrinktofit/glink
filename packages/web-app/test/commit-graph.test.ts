@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import './setup-vuetify';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitCommit } from '@glink/protocol/git';
 import CommitGraph from '../src/components/git/commit-graph.vue';
 import { GitService } from '../src/git/git-service';
@@ -11,14 +12,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-// The test DOM has no native popover implementation.
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'showPopover', {
-    configurable: true,
-    value: vi.fn(),
-  });
-});
-afterAll(() => Reflect.deleteProperty(HTMLElement.prototype, 'showPopover'));
 
 const hashes = Object.fromEntries([
   'A',
@@ -60,9 +53,24 @@ async function openGraph() {
       head: hashes.N,
       branch: 'main',
       references: [
-        { name: 'main', sha: hashes.N, current: true },
-        { name: 'merge-point', sha: hashes.M, current: false },
-        { name: 'unmerged-topic', sha: hashes.V, current: false },
+        {
+          name: 'main',
+          ref: 'refs/heads/main',
+          sha: hashes.N,
+          current: true,
+        },
+        {
+          name: 'merge-point',
+          ref: 'refs/heads/merge-point',
+          sha: hashes.M,
+          current: false,
+        },
+        {
+          name: 'unmerged-topic',
+          ref: 'refs/heads/unmerged-topic',
+          sha: hashes.V,
+          current: false,
+        },
       ],
     },
     global: {
@@ -147,22 +155,18 @@ describe('Copy commit SHA from its context menu', () => {
     expect(wrapper.emitted('checkout')).toBeUndefined();
   });
 
-  it('keeps copy enabled when checkout is disabled and navigates with the keyboard', async () => {
+  it('keeps copy enabled when checkout is disabled', async () => {
     /// @case The current detached HEAD is right-clicked, making its checkout action a no-op.
-    /// @expect Copy stays enabled and keyboard focus skips the disabled checkout item.
+    /// @expect Copy stays enabled; attaching HEAD to a branch enables checkout again.
     const { wrapper, row } = await openGraph();
-    await wrapper.setProps({ branch: undefined });
+    await wrapper.setProps({ branch: undefined, references: [] });
     await row('N').trigger('contextmenu');
     const items = wrapper.findAll('[role="menuitem"]');
     expect(items).toHaveLength(2);
     expect(items[0].attributes('disabled')).toBeDefined();
     expect(items[1].attributes('disabled')).toBeUndefined();
-    expect(document.activeElement).toBe(items[1].element);
-    await items[1].trigger('keydown', { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(items[1].element);
     await wrapper.setProps({ branch: 'main' });
-    await items[1].trigger('keydown', { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(items[0].element);
+    expect(wrapper.findAll('[role="menuitem"]')[0].attributes('disabled')).toBeUndefined();
   });
 
   it('closes immediately and silently handles clipboard rejection', async () => {
@@ -207,5 +211,69 @@ describe('Copy commit SHA from its context menu', () => {
     } finally {
       Reflect.deleteProperty(document, 'execCommand');
     }
+  });
+});
+
+describe('Branch actions grouped by the right-clicked commit', () => {
+  it('lists all local branches at the commit even when a tag label is right-clicked', async () => {
+    /// @case Two local branches, a same-named tag and a remote branch share one commit.
+    /// @expect Each local branch has its own submenu, and deletion identifies only that branch.
+    const { wrapper, row } = await openGraph();
+    await wrapper.setProps({ references: [
+      {
+        name: 'feature/a',
+        ref: 'refs/heads/feature/a',
+        sha: hashes.M,
+        current: false,
+      },
+      {
+        name: 'feature/b',
+        ref: 'refs/heads/feature/b',
+        sha: hashes.M,
+        current: false,
+      },
+      {
+        name: 'feature/a',
+        ref: 'refs/tags/feature/a',
+        sha: hashes.M,
+        current: false,
+      },
+      {
+        name: 'origin/main',
+        ref: 'refs/remotes/origin/main',
+        sha: hashes.M,
+        current: false,
+      },
+      {
+        name: 'elsewhere',
+        ref: 'refs/heads/elsewhere',
+        sha: hashes.N,
+        current: false,
+      },
+    ] });
+    await row('M').findAll('.reference')[2].trigger('contextmenu');
+    await flushPromises();
+    const branches = wrapper.findAll('button[aria-haspopup="menu"]');
+    expect(branches.map((item) => item.text())).toEqual(['feature/a', 'feature/b']);
+    await branches[1].trigger('click');
+    await flushPromises();
+    const submenu = wrapper.get('[role="menu"][aria-label="分支 feature/b 操作"]');
+    await submenu.get('[role="menuitem"]').trigger('click');
+    expect(wrapper.emitted('deleteBranch')).toEqual([['feature/b']]);
+    expect(wrapper.emitted('checkout')).toBeUndefined();
+    expect(wrapper.find('[aria-label="提交操作"]').exists()).toBe(false);
+  });
+
+  it('keeps branch actions disabled while the repository is busy', async () => {
+    /// @case Repository operations are disabled when the commit menu is opened.
+    /// @expect Branch triggers cannot open a deletion submenu or emit a deletion action.
+    const { wrapper, row } = await openGraph();
+    await wrapper.setProps({ checkoutDisabled: true });
+    await row('N').trigger('contextmenu');
+    await flushPromises();
+    const branch = wrapper.get('button[aria-haspopup="menu"]');
+    expect(branch.attributes('disabled')).toBeDefined();
+    await branch.trigger('click');
+    expect(wrapper.emitted('deleteBranch')).toBeUndefined();
   });
 });

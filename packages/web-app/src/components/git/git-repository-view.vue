@@ -23,6 +23,7 @@ import SplitPane from '../split-pane.vue';
 import GitHistoryView from './git-history-view.vue';
 import GitLocalChangesView from './git-local-changes-view.vue';
 import GitCheckoutDialog from './git-checkout-dialog.vue';
+import BranchDeleteDialog from './branch-delete-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
 import { GitView } from './git-navigation';
 import { provideReviewScope } from '../../review/review-scope';
@@ -47,6 +48,7 @@ const refreshKey = ref(0);
 const historyRefreshKey = ref(0);
 const selectedCommit = ref<string>();
 const checkoutTarget = ref<string>();
+const branchToDelete = ref<string>();
 const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
 const unstagedSelection = createFileTreeSelection(['']);
 const stagedSelection = createFileTreeSelection(['']);
@@ -74,9 +76,12 @@ const changeCount = computed(() => new Set([
 ]).size);
 const references = computed(() => overview.value
   ? [
-    ...overview.value.branches,
-    ...overview.value.tags,
-    ...overview.value.remotes.flatMap((remote) => remote.branches),
+    ...overview.value.branches.map((entry) => ({ ...entry, ref: `refs/heads/${entry.name}` })),
+    ...overview.value.tags.map((entry) => ({ ...entry, ref: `refs/tags/${entry.name}` })),
+    ...overview.value.remotes.flatMap((remote) => remote.branches.map((entry) => ({
+      ...entry,
+      ref: `refs/remotes/${entry.name}`,
+    }))),
   ]
   : []);
 const reviewScope = computed(() => ({
@@ -309,6 +314,26 @@ function beginCheckout(sha: string) {
   checkoutTarget.value = sha;
 }
 
+function beginBranchDeletion(branch: string) {
+  if (busy.value || loading.value) {
+    return;
+  }
+  metadataController?.abort();
+  busy.value = true;
+  branchToDelete.value = branch;
+}
+
+function branchDeleted() {
+  overviewError.value = '';
+  void refreshMetadata();
+  historyRefreshKey.value++;
+}
+
+function closeBranchDeletion() {
+  branchToDelete.value = undefined;
+  busy.value = false;
+}
+
 function executeCheckout(input: GitCheckoutInput) {
   return repo.checkoutDetached(input);
 }
@@ -362,6 +387,7 @@ onBeforeUnmount(() => {
         @open-repository="emit('openRepository', $event)"
         @back="emit('back')"
         @select-commit="selectCommit"
+        @delete-branch="beginBranchDeletion"
       />
     </template>
     <template #second>
@@ -374,6 +400,7 @@ onBeforeUnmount(() => {
         :head="status.head"
         :branch="status.branch"
         @checkout="beginCheckout"
+        @delete-branch="beginBranchDeletion"
       />
       <git-local-changes-view
         v-show="view === GitView.localChanges"
@@ -399,6 +426,12 @@ onBeforeUnmount(() => {
       />
     </template>
   </split-pane>
+  <branch-delete-dialog
+    v-if="branchToDelete"
+    :branch="branchToDelete"
+    @deleted="branchDeleted"
+    @close="closeBranchDeletion"
+  />
   <git-checkout-dialog
     v-if="checkoutTarget"
     :target="checkoutTarget"
