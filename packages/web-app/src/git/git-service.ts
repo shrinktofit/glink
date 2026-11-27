@@ -21,9 +21,29 @@ import {
   type GitIndexAction,
   type WorktreeStatus,
   type ChangesSnapshot,
+  gitCheckoutPlanPath,
+  gitCheckoutDetachedPath,
+  type GitCheckoutPlan,
+  type GitCheckoutInput,
+  type GitCheckoutResult,
+  type GitCheckoutFailure,
 } from '@glink/protocol/git';
+import { GitCheckoutError } from './git-checkout-error';
 
 export class GitService {
+  prepareCheckout(repoPath: string, target: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ repoPath, target });
+    return this._request<GitCheckoutPlan>(`${gitCheckoutPlanPath}?${query}`, { signal });
+  }
+
+  checkoutDetached(repoPath: string, input: GitCheckoutInput) {
+    return this._request<GitCheckoutResult>(gitCheckoutDetachedPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
   getCommitFiles(repoPath: string, sha: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ repoPath, sha });
     return this._request<GitCommitFilesResponse>(`${commitFilesPath}?${query}`, { signal });
@@ -101,7 +121,13 @@ export class GitService {
   private async _request<T>(url: string, init: RequestInit): Promise<T> {
     const response = await fetch(url, init);
     if (!response.ok) {
-      const { error } = await response.json() as { error: string };
+      const { error, checkout } = await response.json() as {
+        error: string;
+        checkout?: GitCheckoutFailure;
+      };
+      if (checkout) {
+        throw new GitCheckoutError(error, checkout);
+      }
       throw new Error(error);
     }
     return response.json() as Promise<T>;

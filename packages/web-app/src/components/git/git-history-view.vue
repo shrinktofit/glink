@@ -5,7 +5,14 @@ import SplitPane from '../split-pane.vue';
 import CommitGraph from './commit-graph.vue';
 import CommitDetailView from './commit-detail-view.vue';
 
-defineProps<{ refreshKey: number; references: GitReference[] }>();
+defineProps<{
+  refreshKey: number;
+  references: GitReference[];
+  checkoutDisabled: boolean;
+  head?: string;
+  branch?: string;
+}>();
+const emit = defineEmits<{ checkout: [sha: string] }>();
 const selected = defineModel<string>();
 const rows = ref(0.5);
 
@@ -28,7 +35,11 @@ function loaded(commits: GitCommit[]) {
         v-model="selected"
         :refresh-key="refreshKey"
         :references="references"
+        :checkout-disabled="checkoutDisabled"
+        :head="head"
+        :branch="branch"
         @loaded="loaded"
+        @checkout="emit('checkout', $event)"
       />
     </template>
     <template #second>

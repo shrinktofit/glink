@@ -8,6 +8,8 @@ import type {
   GitFileChange,
   RepositoryOverview,
   WorktreeStatus,
+  GitCheckoutInput,
+  GitCheckoutResult,
 } from '@glink/protocol/git';
 import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service';
 import {
@@ -20,6 +22,7 @@ import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-sele
 import SplitPane from '../split-pane.vue';
 import GitHistoryView from './git-history-view.vue';
 import GitLocalChangesView from './git-local-changes-view.vue';
+import GitCheckoutDialog from './git-checkout-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
 import { GitView } from './git-navigation';
 import { provideReviewScope } from '../../review/review-scope';
@@ -43,6 +46,7 @@ const overviewError = ref('');
 const refreshKey = ref(0);
 const historyRefreshKey = ref(0);
 const selectedCommit = ref<string>();
+const checkoutTarget = ref<string>();
 const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
 const unstagedSelection = createFileTreeSelection(['']);
 const stagedSelection = createFileTreeSelection(['']);
@@ -297,6 +301,29 @@ function selectCommit(sha: string) {
   view.value = GitView.history;
 }
 
+function beginCheckout(sha: string) {
+  if (busy.value || loading.value || !statusReady.value) {
+    return;
+  }
+  busy.value = true;
+  checkoutTarget.value = sha;
+}
+
+function executeCheckout(input: GitCheckoutInput) {
+  return repo.checkoutDetached(input);
+}
+
+function checkedOut(result: GitCheckoutResult) {
+  // A previous amend draft must not silently amend a different HEAD after checkout.
+  amend.value = false;
+  selectCommit(result.head);
+}
+
+function closeCheckout() {
+  checkoutTarget.value = undefined;
+  busy.value = false;
+}
+
 function refreshOnFocus() {
   if (!busy.value) {
     void refresh();
@@ -343,6 +370,10 @@ onBeforeUnmount(() => {
         v-model="selectedCommit"
         :refresh-key="historyRefreshKey"
         :references="references"
+        :checkout-disabled="busy || loading || !statusReady"
+        :head="status.head"
+        :branch="status.branch"
+        @checkout="beginCheckout"
       />
       <git-local-changes-view
         v-show="view === GitView.localChanges"
@@ -368,6 +399,14 @@ onBeforeUnmount(() => {
       />
     </template>
   </split-pane>
+  <git-checkout-dialog
+    v-if="checkoutTarget"
+    :target="checkoutTarget"
+    :execute="executeCheckout"
+    @checked-out="checkedOut"
+    @changed="refresh"
+    @close="closeCheckout"
+  />
 </template>
 
 <style scoped lang="less">

@@ -1,5 +1,10 @@
 import type { InjectionKey } from 'vue';
-import { commitGraphLimit, type GitCommitInput, type GitIndexAction } from '@glink/protocol/git';
+import {
+  commitGraphLimit,
+  type GitCommitInput,
+  type GitIndexAction,
+  type GitCheckoutInput,
+} from '@glink/protocol/git';
 import type { GitService } from './git-service';
 
 export const gitRepoServiceKey: InjectionKey<GitRepoService> = Symbol('gitRepoService');
@@ -12,6 +17,14 @@ export class GitRepoService {
 
   readonly repoPath: string;
   readonly gitService: GitService;
+
+  prepareCheckout(target: string, signal?: AbortSignal) {
+    return this.gitService.prepareCheckout(this.repoPath, target, signal);
+  }
+
+  checkoutDetached(input: GitCheckoutInput) {
+    return this.gitService.checkoutDetached(this.repoPath, input);
+  }
 
   getRepositoryOverview(signal?: AbortSignal) {
     return this.gitService.getRepositoryOverview(this.repoPath, signal);

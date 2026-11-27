@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { GitIndexAction } from '@glink/protocol/git';
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { copyText } from '../../copy-text';
 const props = defineProps<{
   paths: ReadonlyArray<{ path: string; repoPath: string }>;
   x: number;
@@ -47,25 +48,7 @@ async function copy(absolute: boolean) {
     ? `${repoPath.replaceAll('\\', '/').replace(/\/$/, '')}/${path}`
     : path).join('\n');
   try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      // LAN HTTP origins have no Clipboard API; keep copying available from the menu gesture.
-      const input = document.createElement('textarea');
-      input.value = text;
-      input.readOnly = true;
-      input.style.position = 'fixed';
-      input.style.opacity = '0';
-      menu.value!.append(input);
-      try {
-        input.select();
-        if (!document.execCommand('copy')) {
-          throw new Error('浏览器未允许复制到剪贴板。');
-        }
-      } finally {
-        input.remove();
-      }
-    }
+    await copyText(text, menu.value!);
     emit('close');
   } catch (cause: unknown) {
     error.value = cause instanceof Error ? cause.message : String(cause);

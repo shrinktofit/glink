@@ -1,0 +1,211 @@
+// @vitest-environment happy-dom
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { GitCommit } from '@glink/protocol/git';
+import CommitGraph from '../src/components/git/commit-graph.vue';
+import { GitService } from '../src/git/git-service';
+import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service';
+
+enableAutoUnmount(afterEach);
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+// The test DOM has no native popover implementation.
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'showPopover', {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
+afterAll(() => Reflect.deleteProperty(HTMLElement.prototype, 'showPopover'));
+
+const hashes = Object.fromEntries([
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'M',
+  'N',
+  'U',
+  'V',
+]
+  .map((label) => [label, label.charCodeAt(0).toString(16).padStart(40, '0')]));
+const parents: Record<string, string[]> = {
+  N: ['M'],
+  M: ['C', 'E'],
+  V: ['U'],
+  U: ['C'],
+  E: ['D'],
+  D: ['B'],
+  C: ['B'],
+  B: ['A'],
+  A: [],
+};
+const commits: GitCommit[] = Object.entries(parents).map(([label, ancestors]) => ({
+  sha: hashes[label],
+  parents: ancestors.map((parent) => hashes[parent]),
+  subject: `[${label}] Commit`,
+  author: 'Test',
+  authoredAt: '2026-11-27T00:00:00Z',
+}));
+
+async function openGraph() {
+  const service = new GitService();
+  const history = vi.spyOn(service, 'getCommitGraph').mockResolvedValue({ commits });
+  const wrapper = mount(CommitGraph, {
+    attachTo: document.body,
+    props: {
+      head: hashes.N,
+      branch: 'main',
+      references: [
+        { name: 'main', sha: hashes.N, current: true },
+        { name: 'merge-point', sha: hashes.M, current: false },
+        { name: 'unmerged-topic', sha: hashes.V, current: false },
+      ],
+    },
+    global: {
+      provide: { [gitRepoServiceKey as symbol]: new GitRepoService(service, 'C:/fixture') },
+    },
+  });
+  await flushPromises();
+  const row = (label: string) => wrapper.findAll('tr')
+    .find((item) => item.get('.sha').attributes('title') === hashes[label])!;
+  return { wrapper, row, history };
+}
+
+describe('HEAD position and complete ancestor history', () => {
+  it('marks HEAD and includes both merge parents while dimming the unmerged branch', async () => {
+    /// @case N follows a merge of C and E; U and V diverge from C without being merged.
+    /// @expect HEAD is explicit, both parent histories are normal, and only U and V are dimmed.
+    const { wrapper, row } = await openGraph();
+    expect(row('N').attributes('aria-current')).toBe('true');
+    expect(row('N').get('.head-marker').text()).toBe('HEAD');
+    expect(row('N').get('.reference.current').text()).toBe('✓ main');
+    for (const label of [
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+      'M',
+      'N',
+    ]) {
+      expect(row(label).classes(), label).not.toContain('unreachable');
+    }
+    for (const label of ['U', 'V']) {
+      expect(row(label).classes(), label).toContain('unreachable');
+    }
+    await row('A').trigger('click');
+    expect(row('A').attributes('aria-selected')).toBe('true');
+    expect(row('N').attributes('aria-current')).toBe('true');
+    expect(wrapper.findAll('.head-marker')).toHaveLength(1);
+    expect(row('V').classes()).toContain('unreachable');
+  });
+
+  it('moves HEAD independently of selection without bolding coincident branch labels', async () => {
+    /// @case HEAD detaches at M while the user keeps A selected and old branch metadata is present.
+    /// @expect N becomes dim, D and E remain normal, and no branch label claims to be checked out.
+    const { wrapper, row } = await openGraph();
+    const nodeColor = row('V').get('circle').attributes('fill');
+    await row('A').trigger('click');
+    await wrapper.setProps({ head: hashes.M, branch: undefined });
+    expect(row('M').attributes('aria-current')).toBe('true');
+    expect(row('M').get('.head-marker').attributes('title')).toContain('分离');
+    expect(row('A').attributes('aria-selected')).toBe('true');
+    expect(row('N').classes()).toContain('unreachable');
+    expect(row('N').attributes('aria-current')).toBeUndefined();
+    expect(row('D').classes()).not.toContain('unreachable');
+    expect(row('E').classes()).not.toContain('unreachable');
+    expect(wrapper.find('.reference.current').exists()).toBe(false);
+    expect(row('V').get('circle').attributes('fill')).toBe(nodeColor);
+  });
+});
+
+describe('Copy commit SHA from its context menu', () => {
+  it.each([40, 64])('copies the right-click target SHA in full (%i characters)', async (length) => {
+    /// @case A is selected, then a different commit's context menu is used to copy its SHA.
+    /// @expect Copy the full right-click target, close the menu, and perform no checkout.
+    const { wrapper, row, history } = await openGraph();
+    const sha = 'f'.repeat(length);
+    history.mockResolvedValueOnce({
+      commits: [{ ...commits[0], sha, parents: [] }],
+    });
+    await row('A').trigger('click');
+    await wrapper.setProps({ refreshKey: 1 });
+    await flushPromises();
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await wrapper.get('tr').trigger('contextmenu');
+    const copy = wrapper.findAll('[role="menuitem"]')
+      .find((item) => item.text() === '复制 Commit SHA')!;
+    expect(copy).toBeDefined();
+    await copy.trigger('click');
+    await flushPromises();
+    expect(write).toHaveBeenCalledExactlyOnceWith(sha);
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+    expect(wrapper.emitted('checkout')).toBeUndefined();
+  });
+
+  it('keeps copy enabled when checkout is disabled and navigates with the keyboard', async () => {
+    /// @case The current detached HEAD is right-clicked, making its checkout action a no-op.
+    /// @expect Copy stays enabled and keyboard focus skips the disabled checkout item.
+    const { wrapper, row } = await openGraph();
+    await wrapper.setProps({ branch: undefined });
+    await row('N').trigger('contextmenu');
+    const items = wrapper.findAll('[role="menuitem"]');
+    expect(items).toHaveLength(2);
+    expect(items[0].attributes('disabled')).toBeDefined();
+    expect(items[1].attributes('disabled')).toBeUndefined();
+    expect(document.activeElement).toBe(items[1].element);
+    await items[1].trigger('keydown', { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[1].element);
+    await wrapper.setProps({ branch: 'main' });
+    await items[1].trigger('keydown', { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[0].element);
+  });
+
+  it('closes immediately and silently handles clipboard rejection', async () => {
+    /// @case Clipboard permission is denied after the user clicks Copy.
+    /// @expect Dismiss the menu immediately and show no error or rejected event handler.
+    const { wrapper, row } = await openGraph();
+    let reject!: (error: Error) => void;
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    write.mockImplementationOnce(() => new Promise((_, fail) => {
+      reject = fail;
+    }));
+    await row('V').trigger('contextmenu');
+    const copy = wrapper.findAll('[role="menuitem"]')
+      .find((item) => item.text() === '复制 Commit SHA')!;
+    expect(copy).toBeDefined();
+    await copy.trigger('click');
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
+    reject(new Error('Clipboard permission denied'));
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it('copies on LAN HTTP origins where the Clipboard API is unavailable', async () => {
+    /// @case The page has no navigator.clipboard, as on an insecure LAN HTTP origin.
+    /// @expect Use the existing DOM copy behavior and remove its temporary textarea.
+    const { wrapper, row } = await openGraph();
+    vi.stubGlobal('navigator', {});
+    const copyCommand = vi.fn(() => {
+      expect((document.activeElement as HTMLTextAreaElement).value).toBe(hashes.V);
+      return true;
+    });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: copyCommand });
+    try {
+      await row('V').trigger('contextmenu');
+      const copy = wrapper.findAll('[role="menuitem"]')
+        .find((item) => item.text() === '复制 Commit SHA')!;
+      expect(copy).toBeDefined();
+      await copy.trigger('click');
+      await flushPromises();
+      expect(copyCommand).toHaveBeenCalledExactlyOnceWith('copy');
+      expect(document.querySelector('textarea')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand');
+    }
+  });
+});

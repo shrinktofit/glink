@@ -16,7 +16,10 @@ import {
   GitIndexAction,
   worktreeStatusPath,
   repositoryOverviewPath,
+  gitCheckoutPlanPath,
+  gitCheckoutDetachedPath,
 } from '@glink/protocol/git';
+import { checkoutDetached, GitCheckoutError, prepareCheckout } from './checkout.ts';
 import { readCommits } from './read-commits.ts';
 import { readRepositoryOverview } from './repository-overview.ts';
 import {
@@ -53,12 +56,14 @@ export async function handleGitRequest(
     commitFilesPath,
     commitFilePath,
     repositoryOverviewPath,
+    gitCheckoutPlanPath,
   ];
   const writeRoutes = [
     gitIndexPath,
     gitIndexPathsPath,
     gitIndexAllPath,
     gitCommitPath,
+    gitCheckoutDetachedPath,
   ];
   const isRead = readRoutes.includes(url.pathname);
   if (!isRead && !writeRoutes.includes(url.pathname)) {
@@ -101,6 +106,35 @@ export async function handleGitRequest(
   const signal = isRead ? readRequestSignal(response) : undefined;
   try {
     switch (url.pathname) {
+    case gitCheckoutPlanPath: {
+      const target = url.searchParams.get('target');
+      if (!target || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(target)) {
+        sendJson(response, 400, { error: 'A full target commit SHA is required.' });
+        return;
+      }
+      sendJson(response, 200, await prepareCheckout(repoPath, target.toLowerCase(), signal));
+      break;
+    }
+    case gitCheckoutDetachedPath: {
+      const expected = body.expected as Record<string, unknown> | undefined;
+      if (typeof body.target !== 'string'
+        || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(body.target)
+        || !expected || typeof expected !== 'object' || Array.isArray(expected)
+        || (expected.head !== undefined && (typeof expected.head !== 'string'
+          || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(expected.head)))
+        || (expected.branch !== undefined
+          && (typeof expected.branch !== 'string' || !expected.branch))
+        || (body.backupBranch !== undefined && typeof body.backupBranch !== 'string')) {
+        sendJson(response, 400, { error: 'A target commit and expected HEAD state are required.' });
+        return;
+      }
+      sendJson(response, 200, await checkoutDetached(repoPath, {
+        target: body.target.toLowerCase(),
+        expected: { head: expected.head, branch: expected.branch },
+        backupBranch: body.backupBranch,
+      }));
+      break;
+    }
     case repositoryOverviewPath:
       sendJson(response, 200, await readRepositoryOverview(repoPath));
       break;
@@ -189,6 +223,10 @@ export async function handleGitRequest(
     }
   } catch (error: unknown) {
     if (signal?.aborted) {
+      return;
+    }
+    if (error instanceof GitCheckoutError) {
+      sendJson(response, 409, { error: error.message, checkout: error.checkout });
       return;
     }
     if (error instanceof GitIndexLockedError || error instanceof GitSubmoduleDirtyError) {

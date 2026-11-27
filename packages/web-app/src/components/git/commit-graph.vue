@@ -2,18 +2,40 @@
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
 import { commitGraphLimit, type GitCommit, type GitReference } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service';
+import GitCommitContextMenu from './git-commit-context-menu.vue';
 
 const props = withDefaults(defineProps<{
   maxCommits?: number;
   refreshKey?: number;
   references?: GitReference[];
+  checkoutDisabled?: boolean;
+  head?: string;
+  branch?: string;
 }>(), {
   maxCommits: commitGraphLimit,
   refreshKey: 0,
   references: () => [],
+  head: undefined,
+  branch: undefined,
 });
 const selected = defineModel<string>();
-const emit = defineEmits<{ select: [commit: GitCommit]; loaded: [commits: GitCommit[]] }>();
+const emit = defineEmits<{
+  select: [commit: GitCommit];
+  loaded: [commits: GitCommit[]];
+  checkout: [sha: string];
+}>();
+const context = ref<{ sha: string; x: number; y: number }>();
+
+function openContextMenu(event: MouseEvent, commit: GitCommit) {
+  selectCommit(commit);
+  context.value = { sha: commit.sha, x: event.clientX, y: event.clientY };
+}
+
+function checkoutCommit() {
+  const sha = context.value!.sha;
+  context.value = undefined;
+  emit('checkout', sha);
+}
 
 function selectCommit(commit: GitCommit) {
   selected.value = commit.sha;
@@ -28,10 +50,31 @@ const commits = ref<GitCommit[]>([]);
 const loading = ref(true);
 const errorMessage = ref('');
 
+const headHistory = computed(() => {
+  const bySha = new Map(commits.value.map((commit) => [commit.sha, commit]));
+  const history = new Set<string>();
+  const pending = props.head ? [props.head] : [];
+  // The graph contains the topological prefix of HEAD plus all displayed reference histories.
+  // Follow every merge parent, independently of which row is selected or which lane it uses.
+  while (pending.length) {
+    const sha = pending.pop()!;
+    if (history.has(sha)) {
+      continue;
+    }
+    history.add(sha);
+    const commit = bySha.get(sha);
+    if (commit) {
+      pending.push(...commit.parents);
+    }
+  }
+  return history;
+});
+
 watch(() => [props.maxCommits, props.refreshKey], async ([maxCommits]) => {
   const controller = new AbortController();
   onWatcherCleanup(() => controller.abort());
   loading.value = true;
+  context.value = undefined;
   errorMessage.value = '';
   commits.value = [];
   try {
@@ -63,7 +106,7 @@ const referencesBySha = computed(() => {
   const map = new Map<string, GitReference[]>();
   for (const reference of props.references) {
     const group = map.get(reference.sha) ?? [];
-    group.push(reference);
+    group.push({ ...reference, current: reference.current && reference.name === props.branch });
     map.set(reference.sha, group);
   }
   return map;
@@ -162,10 +205,16 @@ const graph = computed(() => {
           <tr
             v-for="row in graph.rows"
             :key="row.commit.sha"
-            :class="{ selected: selected === row.commit.sha }"
+            :class="{
+              selected: selected === row.commit.sha,
+              'current-head': head === row.commit.sha,
+              unreachable: !!head && !headHistory.has(row.commit.sha),
+            }"
             :aria-selected="selected === row.commit.sha"
+            :aria-current="head === row.commit.sha ? 'true' : undefined"
             tabindex="0"
             @click="selectCommit(row.commit)"
+            @contextmenu.prevent="openContextMenu($event, row.commit)"
             @keydown.enter.prevent="selectCommit(row.commit)"
             @keydown.space.prevent="selectCommit(row.commit)"
           >
@@ -197,12 +246,17 @@ const graph = computed(() => {
               :title="row.commit.subject"
             >
               <span
+                v-if="head === row.commit.sha"
+                class="reference head-marker"
+                :title="branch ? `当前检出分支：${branch}` : '当前处于分离 HEAD 状态'"
+              >HEAD</span>
+              <span
                 v-for="reference in referencesBySha.get(row.commit.sha)"
                 :key="reference.name"
                 class="reference"
                 :class="{ current: reference.current }"
               >{{ reference.current ? '✓ ' : '' }}{{ reference.name }}</span>
-              {{ row.commit.subject }}
+              <span class="commit-subject">{{ row.commit.subject }}</span>
             </td>
             <td class="author">
               {{ row.commit.author }}
@@ -222,6 +276,15 @@ const graph = computed(() => {
         </tbody>
       </table>
     </div>
+    <git-commit-context-menu
+      v-if="context"
+      :x="context.x"
+      :y="context.y"
+      :sha="context.sha"
+      :checkout-disabled="checkoutDisabled || (!branch && context.sha === head)"
+      @close="context = undefined"
+      @checkout="checkoutCommit"
+    />
   </section>
 </template>
 
@@ -253,6 +316,14 @@ tr:hover { background: var(--hover); }
 tr { cursor: pointer; }
 tr.selected { background: var(--selected); }
 tr:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+tr.current-head .commit-subject,
+tr.current-head .author,
+tr.current-head .date,
+tr.current-head .sha { font-weight: 700; }
+tr.unreachable .commit-subject,
+tr.unreachable .author,
+tr.unreachable .date,
+tr.unreachable .sha { color: var(--muted); }
 
 td {
   height: var(--row-height);
@@ -276,6 +347,8 @@ td {
 }
 
 .reference { display: inline-block;
+  color: var(--text);
+  font-weight: 400;
   max-width: 22em;
   margin-right: .4em;
   padding: 0 .25em;
@@ -287,8 +360,13 @@ td {
   overflow: hidden;
   text-overflow: ellipsis;
   }
-.reference.current { background: #fff5cf; font-weight: 600; }
-.author, .date { color: var(--muted); }
+.reference.current { background: #fff5cf; font-weight: 700; }
+.head-marker {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 700;
+}
 .sha { color: var(--text); font-family: Consolas, monospace; }
 .status { padding: 1em; color: var(--muted); }
 .error { color: var(--error); }
