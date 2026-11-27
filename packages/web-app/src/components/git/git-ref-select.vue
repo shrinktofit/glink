@@ -115,7 +115,7 @@ input {
 }
 input {
   height: 2.7em;
-  font-family: Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .ref-actions {
   display: flex;

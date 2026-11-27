@@ -532,7 +532,7 @@ footer {
   border: 1px solid var(--ws-line);
   background: var(--ws-surface);
   color: var(--ws-muted);
-  font-family: Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .dismiss {
   position: fixed;

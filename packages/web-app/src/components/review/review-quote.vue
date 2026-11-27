@@ -81,7 +81,7 @@ pre {
   padding: 0.6em;
   overflow: auto;
   max-height: 17em;
-  font: 0.9em/1.55 Consolas, 'Cascadia Code', monospace;
+  font: 0.9em/1.55 var(--font-mono);
   tab-size: 2;
 }
 .selected pre { background: var(--ws-side); }

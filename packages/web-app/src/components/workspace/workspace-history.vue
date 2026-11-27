@@ -157,8 +157,6 @@ const links = computed(() =>
   white-space: nowrap;
 }
 code {
-  font:
-    0.85em Consolas,
-    monospace;
+  font: 0.85em var(--font-mono);
 }
 </style>

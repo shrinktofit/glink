@@ -10,6 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "@glink/protocol": "workspace:*",
     "@vueuse/core": "catalog:",
     "diff": "catalog:",

@@ -45,6 +45,7 @@ onMounted(() => {
     scrollBeyondLastLine: true,
     hideUnchangedRegions: { enabled: true },
     fontSize: 12,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim(),
     renderOverviewRuler: false,
     padding: { top: 12 },
   });
@@ -254,7 +255,7 @@ onBeforeUnmount(() => {
   border-radius: 0.45em;
   color: #3467bd;
   padding: 0.35em 0.7em;
-  font: 12px/1.4 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font: 12px/1.4 var(--font-sans);
   cursor: pointer;
   box-shadow: 0 0.2em 0.7em #242a3420;
   white-space: nowrap;

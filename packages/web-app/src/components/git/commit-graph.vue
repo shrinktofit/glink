@@ -367,7 +367,7 @@ td {
   color: white;
   font-weight: 700;
 }
-.sha { color: var(--text); font-family: Consolas, monospace; }
+.sha { color: var(--text); font-family: var(--font-mono); }
 .status { padding: 1em; color: var(--muted); }
 .error { color: var(--error); }
 </style>

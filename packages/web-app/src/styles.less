@@ -1,6 +1,6 @@
-@app-font: "Segoe UI", sans-serif;
-
 :root {
+  --font-sans: 'Geist Variable', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', Consolas, 'Microsoft YaHei', monospace;
   --surface: #fff;
   --sidebar: #f7f7f8;
   --divider: #dedfe2;
@@ -13,7 +13,8 @@
   --added: #168044;
   --deleted: #cf3d47;
   --modified: #b18300;
-  font-family: @app-font;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -26,10 +27,12 @@ body {
 }
 
 .v-application {
-  font-family: @app-font;
+  font-family: var(--font-sans);
 }
 
-button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+button, input, textarea, select { font: inherit; }
+code, pre, kbd, samp { font-family: var(--font-mono); }
+button { color: inherit; background: transparent; border: 0; cursor: pointer; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .icon-button { width: 1.8em; height: 1.8em; color: var(--muted); flex-shrink: 0; }
 .icon-button:hover:not(:disabled) { color: var(--text); background: var(--hover); }

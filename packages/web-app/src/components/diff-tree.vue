@@ -171,5 +171,5 @@ const markers: Record<GitDiffType, { icon: string; label: string; color: string 
 </template>
 
 <style scoped lang="less">
-.diff-marker { width: 12px; flex-shrink: 0; text-align: center; font: 11px Consolas, monospace; }
+.diff-marker { width: 12px; flex-shrink: 0; text-align: center; font: 11px var(--font-mono); }
 </style>

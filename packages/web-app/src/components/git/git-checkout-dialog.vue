@@ -236,7 +236,7 @@ onUnmounted(() => {
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
-  font: 400 14px/1.5 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font: 400 14px/1.5 var(--font-sans);
   box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 8%, transparent);
   overflow: auto;
 }
@@ -262,11 +262,11 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   color: var(--muted);
-  font: 400 12px/1.5 Consolas, monospace;
+  font: 400 12px/1.5 var(--font-sans);
   letter-spacing: .1px;
   white-space: nowrap;
 }
-.revisions code { font: inherit; }
+.revisions code { font: inherit; font-family: var(--font-mono); }
 .checkout-dialog .warning {
   display: flex;
   align-items: flex-start;
@@ -307,7 +307,7 @@ onUnmounted(() => {
   border-radius: 5px;
   background: var(--surface);
   color: var(--text);
-  font: 400 13px/1.5 Consolas, monospace;
+  font: 400 13px/1.5 var(--font-sans);
 }
 .checkout-dialog input[aria-invalid='true'] { border-color: var(--error); }
 .error { color: var(--error); }
@@ -315,6 +315,7 @@ onUnmounted(() => {
 .checkout-dialog .status,
 .checkout-dialog .backup-created,
 .checkout-dialog .diagnostic { margin-top: 14px; }
+.backup-created code { font-family: var(--font-sans); }
 .diagnostic { white-space: pre-wrap; overflow-wrap: anywhere; }
 code { overflow-wrap: anywhere; }
 footer {

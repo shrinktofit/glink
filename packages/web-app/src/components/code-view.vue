@@ -16,6 +16,7 @@ onMounted(() => {
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
     fontSize: 12,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim(),
     padding: { top: 12 },
   });
 });
