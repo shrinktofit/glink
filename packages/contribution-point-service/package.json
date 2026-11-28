@@ -1,0 +1,24 @@
+{
+  "name": "@glink/contribution-point-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./lib/index.js",
+  "files": [
+    "lib",
+    "!lib/**/*.map"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b test/tsconfig.json && vitest run"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@glink/workflow": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

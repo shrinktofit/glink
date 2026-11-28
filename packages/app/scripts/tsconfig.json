@@ -1,0 +1,10 @@
+{
+  "extends": "@glink/workflow/tsconfig/basic",
+  "include": ["."],
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  }
+}

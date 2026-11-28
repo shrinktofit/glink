@@ -4,10 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && tsc -b --force",
+    "build": "vite build && tsc -b",
     "start": "node lib/main.js",
-    "test": "node --run build && vitest run",
-    "typecheck": "tsc --noEmit && tsc --project test/tsconfig.json"
+    "test": "node --run build && tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
     "@glink/protocol": "workspace:*",

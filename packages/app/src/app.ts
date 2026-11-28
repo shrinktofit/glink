@@ -1,6 +1,19 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, screen, shell, Tray } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  protocol,
+  screen,
+  shell,
+  Tray,
+} from 'electron';
 import { GlinkServer, type GlinkServerOptions } from './server.ts';
 import { openDevToolsChannel } from '@glink/protocol/window-controls';
+import { appOrigin, appUrl } from './app-protocol.ts';
+
+const storageMigrationKey = 'glink:app-origin-migrated';
 
 export interface AppOptions extends GlinkServerOptions {
   background: boolean;
@@ -12,6 +25,12 @@ export interface AppOptions extends GlinkServerOptions {
 export class App {
   static async start(options: AppOptions) {
     const server = await GlinkServer.start(options);
+    protocol.handle('app', (request) => {
+      if (new URL(request.url).host !== 'glink') {
+        return new Response(null, { status: 404 });
+      }
+      return server.fetch(request);
+    });
     const application = new App(server, options.iconPath, options.preloadPath);
     if (!options.background) {
       await application.showWindow();
@@ -45,7 +64,7 @@ export class App {
       this._window = window;
       window.webContents.ipc.handle(openDevToolsChannel, (event) => {
         if (event.senderFrame !== window.webContents.mainFrame
-          || event.senderFrame.origin !== new URL(this._server.url).origin) {
+          || event.senderFrame.origin !== appOrigin) {
           throw new Error('Window commands require the Glink main frame.');
         }
         window.webContents.openDevTools();
@@ -65,12 +84,13 @@ export class App {
         return { action: 'deny' };
       });
       window.webContents.on('will-navigate', (event, url) => {
-        if (new URL(url).origin !== new URL(this._server.url).origin) {
+        const target = new URL(url);
+        if (target.protocol !== 'app:' || target.host !== 'glink') {
           event.preventDefault();
           this._openExternalUrl(url);
         }
       });
-      this._windowReady = window.loadURL(this._server.url);
+      this._windowReady = this._loadWindow(window);
     }
     try {
       await this._windowReady;
@@ -130,10 +150,33 @@ export class App {
 
   private async _stop() {
     this._quitting = true;
+    protocol.unhandle('app');
     await this._server.close();
     this._tray.destroy();
     this._stopped = true;
     app.quit();
+  }
+
+  private async _loadWindow(window: BrowserWindow) {
+    const bootstrap = `${appOrigin}/__glink_storage`;
+    await window.loadURL(bootstrap);
+    const migrated = await window.webContents.executeJavaScript(
+      `localStorage.getItem(${JSON.stringify(storageMigrationKey)}) === '1'`,
+    ) as boolean;
+    if (!migrated) {
+      await window.loadURL(new URL('/__glink_storage', this._server.url).href);
+      const entries = await window.webContents.executeJavaScript(
+        'Object.entries(localStorage)',
+      ) as Array<[string, string]>;
+      await window.loadURL(bootstrap);
+      await window.webContents.executeJavaScript(`
+        for (const [key, value] of ${JSON.stringify(entries)}) {
+          if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+        }
+        localStorage.setItem(${JSON.stringify(storageMigrationKey)}, '1');
+      `);
+    }
+    await window.loadURL(appUrl);
   }
 
   private _openExternalUrl(url: string) {

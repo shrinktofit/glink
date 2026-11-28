@@ -12,12 +12,14 @@ import {
   type GitCheckoutPlan,
 } from '@glink/protocol/git';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { handleRequest } from '../src/request-handler.ts';
+
+import { createTestGitHostingService, createTestGitRequestHandler } from './fixtures/http-api.ts';
 
 const execFileAsync = promisify(execFile);
 
 describe('Checkout protection and detached checkout over HTTP against real Git', () => {
-  const server = createServer(handleRequest);
+  const hosting = createTestGitHostingService();
+  const server = createServer(createTestGitRequestHandler(hosting));
   const prefix = join(tmpdir(), 'glink-checkout-');
   let origin: string;
   let repoPath: string;
@@ -93,6 +95,7 @@ describe('Checkout protection and detached checkout over HTTP against real Git',
     await new Promise<void>((fulfill, reject) => {
       server.close((error) => error ? reject(error) : fulfill());
     });
+    hosting.close();
   });
 
   it('detaches from a branch at the same commit while retaining the branch', async () => {

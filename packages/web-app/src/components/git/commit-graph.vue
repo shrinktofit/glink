@@ -62,13 +62,51 @@ function selectCommit(commit: GitCommit) {
   emit('select', commit);
 }
 
+function parsePullRequestReference(subject: string) {
+  const match = /\(#([1-9]\d*)\)\s*$/.exec(subject);
+  if (!match) {
+    return undefined;
+  }
+  const id = match[1];
+  const numberStart = match.index + 1;
+  return {
+    id,
+    prefix: subject.slice(0, numberStart),
+    suffix: subject.slice(numberStart + id.length + 1),
+  };
+}
+
 const repo = inject(gitRepoServiceKey);
 if (!repo) {
   throw new Error('GitRepoService must be provided.');
 }
 const commits = ref<GitCommit[]>([]);
+const pullRequestLinks = ref<Record<string, string>>({});
 const loading = ref(true);
 const errorMessage = ref('');
+
+watch(commits, async (history) => {
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  pullRequestLinks.value = {};
+  const ids = [...new Set(history.flatMap((commit) => {
+    const reference = parsePullRequestReference(commit.subject);
+    return reference ? [reference.id] : [];
+  }))];
+  if (!ids.length) {
+    return;
+  }
+  try {
+    const result = await repo.getPullRequestLinks(ids, controller.signal);
+    if (!controller.signal.aborted) {
+      pullRequestLinks.value = result.links;
+    }
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      console.error('Could not load pull request links:', cause);
+    }
+  }
+});
 
 const headHistory = computed(() => {
   const bySha = new Map(commits.value.map((commit) => [commit.sha, commit]));
@@ -183,6 +221,7 @@ const graph = computed(() => {
     lanes = next;
     return {
       commit,
+      pullRequest: parsePullRequestReference(commit.subject),
       x: 1 + lane,
       color,
       paths,
@@ -279,7 +318,19 @@ const graph = computed(() => {
                 class="reference"
                 :class="{ current: reference.current }"
               >{{ reference.current ? '✓ ' : '' }}{{ reference.name }}</span>
-              <span class="commit-subject">{{ row.commit.subject }}</span>
+              <span class="commit-subject"><template
+                v-if="row.pullRequest && pullRequestLinks[row.pullRequest.id]"
+              >{{ row.pullRequest.prefix }}<a
+                :href="pullRequestLinks[row.pullRequest.id]"
+                target="_blank"
+                rel="noopener noreferrer"
+                @click.stop
+                @contextmenu.stop
+                @keydown.enter.stop
+                @keydown.space.stop
+              >#{{ row.pullRequest.id }}</a>{{ row.pullRequest.suffix }}</template><template
+                v-else
+              >{{ row.commit.subject }}</template></span>
             </td>
             <td class="author">
               {{ row.commit.author }}
@@ -352,6 +403,10 @@ tr.unreachable .commit-subject,
 tr.unreachable .author,
 tr.unreachable .date,
 tr.unreachable .sha { color: var(--muted); }
+
+.commit-subject a { color: var(--accent); text-decoration: none; }
+.commit-subject a:hover { text-decoration: underline; }
+.commit-subject a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 td {
   height: var(--row-height);

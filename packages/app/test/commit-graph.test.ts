@@ -7,12 +7,14 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { commitGraphPath, type CommitGraphResponse } from '@glink/protocol/git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { handleRequest } from '../src/request-handler.ts';
+
+import { createTestGitHostingService, createTestGitRequestHandler } from './fixtures/http-api.ts';
 
 const execFileAsync = promisify(execFile);
 
 describe('Commit graph HTTP API with a real Git repository', () => {
-  const server = createServer(handleRequest);
+  const hosting = createTestGitHostingService();
+  const server = createServer(createTestGitRequestHandler(hosting));
   let repoPath: string;
   let origin: string;
   let mergeSha: string;
@@ -59,6 +61,7 @@ describe('Commit graph HTTP API with a real Git repository', () => {
     await new Promise<void>((fulfill, reject) => {
       server.close((error) => error ? reject(error) : fulfill());
     });
+    hosting.close();
     await rm(repoPath, { recursive: true, force: true });
   });
 

@@ -10,8 +10,9 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import type { WorktreeDeletionPlan, WorktreeDeletionResult } from '@glink/protocol/git';
-import { createGlinkRequestHandler } from '../../src/workspace/workspace-request-handler.ts';
+
 import { cleanWorktree } from '../../src/git/worktree-removal.ts';
+import { createTestGitHostingService, createTestWorkspaceRequestHandler } from './http-api.ts';
 
 // Test setup and assertions also need physical files: Electron virtualizes .asar paths.
 const disk = (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises;
@@ -78,8 +79,10 @@ if (scenario === 'clean') {
   await assert.rejects(disk.lstat(join(target, 'external-link')), { code: 'ENOENT' });
   keptArchive = true;
 } else {
-  const server = createServer(await createGlinkRequestHandler({
+  const hosting = createTestGitHostingService();
+  const server = createServer(await createTestWorkspaceRequestHandler({
     glinkHome: join(directory, 'home'),
+    gitHosting: hosting,
   }));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -122,6 +125,7 @@ if (scenario === 'clean') {
   } finally {
     await new Promise<void>((fulfill, reject) => server.close((error) =>
       error ? reject(error) : fulfill()));
+    hosting.close();
   }
 }
 assert.equal(await disk.readFile(join(external, 'keep.txt'), 'utf8'), 'outside deletion target');

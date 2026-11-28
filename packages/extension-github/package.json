@@ -1,0 +1,30 @@
+{
+  "name": "@glink/extension-github",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "glink-manifest": "./lib/manifest.js",
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "!lib/**/*.map"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -b",
+    "test": "tsc -b test/tsconfig.json && vitest run"
+  },
+  "dependencies": {
+    "@glink/extension-sdk": "workspace:*",
+    "@glink/utils": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@glink/workflow": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "vite": "catalog:"
+  }
+}

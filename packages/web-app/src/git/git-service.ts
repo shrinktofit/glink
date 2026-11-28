@@ -35,8 +35,19 @@ import {
 } from '@glink/protocol/git';
 import { GitCheckoutError } from './git-checkout-error';
 import { readJsonEvents } from '../read-json-events';
+import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
 
 export class GitService {
+  async getPullRequestLinks(repoPath: string, ids: readonly string[], signal?: AbortSignal) {
+    const query = new URLSearchParams({ repoPath });
+    for (const id of ids) {
+      query.append('id', id);
+    }
+    return pullRequestLinksSchema.parse(
+      await this._request<unknown>(`${pullRequestLinksPath}?${query}`, { signal }),
+    );
+  }
+
   async planBranchDeletion(
     repoPath: string,
     branch: string,

@@ -5,6 +5,8 @@ import process from 'node:process';
 import { app, dialog, Menu } from 'electron';
 import { readAppOptions } from './app-options.ts';
 import { App } from './app.ts';
+import { builtinExtensionRegistry } from './extensions/builtin-extension-registry.ts';
+import { registerAppScheme } from './app-protocol.ts';
 
 function reportStartupError(error: unknown) {
   console.error('Glink startup failed:', error);
@@ -15,6 +17,7 @@ function reportStartupError(error: unknown) {
 }
 
 try {
+  registerAppScheme();
   const options = readAppOptions(process.argv.slice(1));
   app.setName('Glink');
   app.setAppUserModelId('dev.glink.app');
@@ -29,9 +32,11 @@ try {
       Menu.setApplicationMenu(null);
       return App.start({
         ...options,
+        glinkVersion: app.getVersion(),
         glinkHome: join(homedir(), '.glink'),
         webRoot: join(app.getAppPath(), 'lib/web'),
         cacheFrontendFiles: app.isPackaged,
+        extensionDirectories: builtinExtensionRegistry,
         iconPath: join(app.getAppPath(), 'assets/icon.png'),
         preloadPath: join(app.getAppPath(), 'lib/preload.cjs'),
       });

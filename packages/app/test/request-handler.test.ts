@@ -2,10 +2,12 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { healthPath } from '@glink/protocol/health';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { handleRequest } from '../src/request-handler.ts';
+
+import { createTestGitHostingService, createTestGitRequestHandler } from './fixtures/http-api.ts';
 
 describe('Glink HTTP health endpoint', () => {
-  const server = createServer(handleRequest);
+  const hosting = createTestGitHostingService();
+  const server = createServer(createTestGitRequestHandler(hosting));
   let origin: string;
 
   beforeAll(async () => {
@@ -28,6 +30,7 @@ describe('Glink HTTP health endpoint', () => {
         }
       });
     });
+    hosting.close();
   });
 
   it('serves the shared health contract over HTTP', async () => {
@@ -46,11 +49,11 @@ describe('Glink HTTP health endpoint', () => {
     expect(response.status).toBe(404);
   });
 
-  it('advertises GET when a client uses an unsupported method', async () => {
+  it('advertises GET and HEAD when a client uses an unsupported method', async () => {
     /// @case A client posts to the read-only health endpoint.
-    /// @expect The server returns 405 with GET as its allowed method.
+    /// @expect The server returns 405 with GET and HEAD as its allowed methods.
     const response = await fetch(`${origin}${healthPath}`, { method: 'POST' });
     expect(response.status).toBe(405);
-    expect(response.headers.get('allow')).toBe('GET');
+    expect(response.headers.get('allow')).toBe('GET, HEAD');
   });
 });

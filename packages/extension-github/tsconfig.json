@@ -1,0 +1,14 @@
+{
+  "extends": "@glink/workflow/tsconfig/lib",
+  "include": [
+    "src"
+  ],
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib",
+    "types": [
+      "node"
+    ],
+    "emitDeclarationOnly": true
+  }
+}

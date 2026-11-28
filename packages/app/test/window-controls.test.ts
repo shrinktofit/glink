@@ -15,11 +15,10 @@ const require = createRequire(import.meta.url);
 const electron = require('electron') as string;
 const prefix = join(tmpdir(), 'glink-window-controls-');
 
-describe('Native Glink window controls with a sandboxed preload', () => {
-  it('opens DevTools, survives reload and rejects unrelated documents', async () => {
-    /// @case The real Electron app loads its bundled preload into an isolated test window.
-    /// @expect DevTools opens for Glink, reload restores the bridge without exposing Node,
-    /// and an unrelated document cannot invoke the native action.
+describe('Native app:// frontend, shared HTTP services and window controls', () => {
+  it('loads the app, migrates storage, streams progress and survives reload', async () => {
+    /// @case Electron loads the built frontend with isolated data and a legacy HTTP preference.
+    /// @expect Share state, migrate storage and stream progress without exposing Node.
     const directory = await mkdtemp(prefix);
     if (!directory.startsWith(prefix)) {
       throw new Error('Unexpected window test directory.');
@@ -35,7 +34,7 @@ describe('Native Glink window controls with a sandboxed preload', () => {
       });
       const env = { ...process.env };
       delete env.ELECTRON_RUN_AS_NODE;
-      const { stdout } = await execute(electron, [
+      const { stdout, stderr } = await execute(electron, [
         fileURLToPath(new URL('fixtures/window-controls.ts', import.meta.url)),
         directory,
         join(directory, 'runtime/preload.cjs'),
@@ -44,8 +43,13 @@ describe('Native Glink window controls with a sandboxed preload', () => {
         throw new Error(`${error.message}\n${error.stdout}`, { cause: error });
       });
       const result = stdout.split(/\r?\n/).find((line) => line.startsWith('GLINK_WINDOW_TEST '));
-      expect(result, stdout).toBeDefined();
+      expect(result, `${stdout}\n${stderr}`).toBeDefined();
       expect(JSON.parse(result!.slice('GLINK_WINDOW_TEST '.length))).toEqual({
+        customProtocol: true,
+        frontend: true,
+        sharedHttpState: true,
+        migratedStorage: true,
+        streamedProgress: true,
         nativeWindow: true,
         reloaded: true,
         isolated: true,

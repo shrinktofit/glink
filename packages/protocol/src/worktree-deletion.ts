@@ -1,4 +1,4 @@
-import type { PreflightState } from './preflight';
+import type { PreflightState } from './preflight.js';
 
 export const worktreeDeletionPath = '/api/worktree-deletion';
 

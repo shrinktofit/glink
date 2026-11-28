@@ -6,8 +6,7 @@
   "scripts": {
     "build": "vue-tsc --noEmit && vite build",
     "dev": "vite",
-    "typecheck": "vue-tsc --noEmit && vue-tsc --noEmit --project test/tsconfig.json",
-    "test": "vitest run"
+    "test": "vue-tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
@@ -20,7 +19,7 @@
     "vue": "catalog:",
     "vue-router": "catalog:",
     "vuetify": "catalog:",
-    "zod": "4.4.0"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@glink/workflow": "workspace:*",

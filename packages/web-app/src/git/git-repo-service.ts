@@ -19,6 +19,10 @@ export class GitRepoService {
   readonly repoPath: string;
   readonly gitService: GitService;
 
+  getPullRequestLinks(ids: readonly string[], signal?: AbortSignal) {
+    return this.gitService.getPullRequestLinks(this.repoPath, ids, signal);
+  }
+
   planBranchDeletion(
     branch: string, onProgress: (progress: BranchDeletionProgress) => void, signal: AbortSignal,
   ) {

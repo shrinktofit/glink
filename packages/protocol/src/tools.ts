@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { GitRevisionKind } from './git';
+import { GitRevisionKind } from './git.js';
 import {
   type WorkspaceDocument,
   type WorkspaceSummary,
-} from './workspace';
+} from './workspace.js';
 
 export const toolsPath = '/api/tools';
 

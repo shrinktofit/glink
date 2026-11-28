@@ -20,7 +20,11 @@ import {
 } from '@glink/protocol/git';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createGlinkRequestHandler } from '../src/workspace/workspace-request-handler.ts';
+
+import {
+  createTestGitHostingService,
+  createTestWorkspaceRequestHandler,
+} from './fixtures/http-api.ts';
 
 const execute = promisify(execFile);
 const prefix = join(tmpdir(), 'glink-branch-deletion-');
@@ -30,6 +34,7 @@ describe('Protected local branch deletion through HTTP in temporary repositories
   let repoPath: string;
   let origin: string;
   let server: Server;
+  let hosting: ReturnType<typeof createTestGitHostingService>;
 
   async function git(...args: string[]) {
     const { stdout } = await execute('git', ['-C', repoPath, ...args], {
@@ -97,7 +102,11 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     await git('config', 'commit.gpgsign', 'false');
     await git('commit', '--allow-empty', '-m', 'Initial');
     await git('branch', 'topic');
-    server = createServer(await createGlinkRequestHandler({ glinkHome: join(directory, 'home') }));
+    hosting = createTestGitHostingService();
+    server = createServer(await createTestWorkspaceRequestHandler({
+      glinkHome: join(directory, 'home'),
+      gitHosting: hosting,
+    }));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
@@ -111,6 +120,7 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     await new Promise<void>((fulfill, reject) => {
       server.close((error) => error ? reject(error) : fulfill());
     });
+    hosting.close();
     if (!resolve(directory).startsWith(resolve(prefix))) {
       throw new Error('Unexpected temporary directory.');
     }

@@ -24,6 +24,7 @@ describe('Glink application HTTP server with isolated data and frontend files', 
     await writeFile(join(directory, 'private.txt'), 'outside frontend');
     server = await GlinkServer.start({
       glinkHome: join(directory, 'home'),
+      glinkVersion: '1.2.3',
       webRoot,
       cacheFrontendFiles: false,
       host: '127.0.0.1',
@@ -80,11 +81,12 @@ describe('Glink application HTTP server with isolated data and frontend files', 
   });
 
   it('revalidates packaged HTML and leaves asset cache policy unchanged', async () => {
-    /// @case A packaged build serves files from a fixed catalog without sirv's dev defaults.
+    /// @case A packaged build serves its HTML entry and bundled frontend assets.
     /// @expect HTML routes and 304 responses require validation; asset policy stays unchanged.
     await server!.close();
     server = await GlinkServer.start({
       glinkHome: join(directory, 'home'),
+      glinkVersion: '1.2.3',
       webRoot,
       cacheFrontendFiles: true,
       host: '127.0.0.1',
@@ -154,6 +156,7 @@ describe('Glink application HTTP server with isolated data and frontend files', 
     /// @expect The second start fails and the original service remains available.
     await expect(GlinkServer.start({
       glinkHome: join(directory, 'other-home'),
+      glinkVersion: '1.2.3',
       webRoot,
       cacheFrontendFiles: false,
       host: '127.0.0.1',

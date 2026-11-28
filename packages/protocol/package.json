@@ -6,20 +6,27 @@
   "exports": {
     "./health": "./lib/health.js",
     "./git": "./lib/git.js",
+    "./git-hosting": "./lib/git-hosting.js",
     "./workspace": "./lib/workspace.js",
     "./tools": "./lib/tools.js",
-    "./window-controls": "./lib/window-controls.js"
+    "./window-controls": "./lib/window-controls.js",
+    "./extensions": "./lib/extensions.js",
+    "./extension-main": "./lib/extension-main.js"
   },
+  "files": [
+    "lib",
+    "!lib/**/*.map"
+  ],
   "scripts": {
-    "build": "vite build && tsc -b --force",
-    "typecheck": "tsc --noEmit"
+    "build": "tsc -b"
   },
   "dependencies": {
-    "zod": "4.4.0"
+    "semver": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@glink/workflow": "workspace:*",
-    "typescript": "catalog:",
-    "vite": "catalog:"
+    "@types/semver": "catalog:",
+    "typescript": "catalog:"
   }
 }

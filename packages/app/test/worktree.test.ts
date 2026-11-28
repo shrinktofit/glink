@@ -25,12 +25,14 @@ import {
   type GitCommitFileResponse,
 } from '@glink/protocol/git';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { handleRequest } from '../src/request-handler.ts';
+
+import { createTestGitHostingService, createTestGitRequestHandler } from './fixtures/http-api.ts';
 
 const execFileAsync = promisify(execFile);
 
 describe('Worktree HTTP operations against real Git repositories', () => {
-  const server = createServer(handleRequest);
+  const hosting = createTestGitHostingService();
+  const server = createServer(createTestGitRequestHandler(hosting));
   const temporaryPrefix = join(tmpdir(), 'glink-worktree-');
   let origin: string;
   let repoPath: string;
@@ -98,6 +100,7 @@ describe('Worktree HTTP operations against real Git repositories', () => {
     await new Promise<void>((fulfill, reject) => {
       server.close((error) => error ? reject(error) : fulfill());
     });
+    hosting.close();
   });
 
   it('reports branches, peeled tags, remotes, stashes, and linked worktrees', async () => {

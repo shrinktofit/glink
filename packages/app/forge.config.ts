@@ -9,15 +9,8 @@ const config: ForgeConfig = {
     appBundleId: 'dev.glink.app',
     icon: fileURLToPath(new URL('./assets/icon.ico', import.meta.url)),
     asar: true,
-    // Vite bundles runtime dependencies; include only the app's runtime files.
+    // pnpm deploy already selected and materialized the production dependencies.
     prune: false,
-    ignore: (path: string) => Boolean(path)
-      && path !== '/package.json'
-      && path !== '/index.ts'
-      && path !== '/lib'
-      && !path.startsWith('/lib/')
-      && path !== '/assets'
-      && !path.startsWith('/assets/'),
   },
 };
 

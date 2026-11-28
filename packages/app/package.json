@@ -6,21 +6,33 @@
   "productName": "Glink",
   "main": "index.ts",
   "exports": "./index.ts",
+  "files": [
+    "index.ts",
+    "lib",
+    "!lib/**/*.map",
+    "assets"
+  ],
   "scripts": {
-    "build": "vite build && vite build --config vite.preload.config.ts && tsc -b --force",
+    "build": "vite build && vite build --config vite.preload.config.ts && tsc -b . scripts",
     "dev": "node --run build && node --run start",
     "start": "electron .",
-    "pkg": "electron-forge package",
-    "typecheck": "tsc --noEmit && tsc --project test/tsconfig.json",
-    "test": "vitest run"
+    "deploy:stage": "node scripts/deploy.ts",
+    "pkg": "node scripts/pkg.ts",
+    "test": "tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
     "@glink/protocol": "workspace:*",
-    "sirv": "^3.0.2",
-    "yaml": "catalog:"
+    "@glink/extension-github": "workspace:*",
+    "@glink/extension-gitlab": "workspace:*",
+    "@glink/extension-gitea": "workspace:*",
+    "hono": "^4.13.23",
+    "@hono/node-server": "^2.1.11",
+    "yaml": "catalog:",
+    "@glink/contribution-point-service": "workspace:*"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",
+    "@electron-forge/core": "^8.0.1",
     "@electron-forge/shared-types": "^8.0.1",
     "@glink/web-app": "workspace:*",
     "@glink/workflow": "workspace:*",
@@ -28,6 +40,7 @@
     "electron": "45.4.1",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "zod": "catalog:"
   }
 }

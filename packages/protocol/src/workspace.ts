@@ -1,4 +1,4 @@
-import type { ChangesSnapshot, GitCommit, GitRevision, WorktreeStatus } from './git';
+import type { ChangesSnapshot, GitCommit, GitRevision, WorktreeStatus } from './git.js';
 
 export const glinkStatePath = '/api/glink/state';
 export const workspacesPath = '/api/workspaces';

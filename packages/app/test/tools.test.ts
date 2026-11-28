@@ -8,7 +8,11 @@ import { promisify } from 'node:util';
 import { toolsPath } from '@glink/protocol/tools';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import { beforeEach, afterEach, describe, it, expect } from 'vitest';
-import { createGlinkRequestHandler } from '../src/workspace/workspace-request-handler.ts';
+
+import {
+  createTestGitHostingService,
+  createTestWorkspaceRequestHandler,
+} from './fixtures/http-api.ts';
 
 const execute = promisify(execFile);
 const prefix = join(tmpdir(), 'glink-mcp-');
@@ -18,6 +22,7 @@ describe('Glink workspace tool API against temporary Git repositories', () => {
   let home: string;
   let origin: string;
   let server: Server;
+  let hosting: ReturnType<typeof createTestGitHostingService>;
 
   async function git(path: string, ...args: string[]) {
     const { stdout } = await execute(
@@ -78,7 +83,11 @@ describe('Glink workspace tool API against temporary Git repositories', () => {
     directory = await mkdtemp(prefix);
     home = join(directory, 'home');
 
-    const requestHandler = await createGlinkRequestHandler({ glinkHome: home });
+    hosting = createTestGitHostingService();
+    const requestHandler = await createTestWorkspaceRequestHandler({
+      glinkHome: home,
+      gitHosting: hosting,
+    });
     server = createServer(requestHandler);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -102,6 +111,7 @@ describe('Glink workspace tool API against temporary Git repositories', () => {
       });
     });
 
+    hosting.close();
     if (!directory.startsWith(prefix)) {
       throw new Error('Unexpected fixture path');
     }

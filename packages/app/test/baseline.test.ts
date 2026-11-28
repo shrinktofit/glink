@@ -7,7 +7,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createGlinkRequestHandler } from '../src/workspace/workspace-request-handler.ts';
+
+import {
+  createTestGitHostingService,
+  createTestWorkspaceRequestHandler,
+} from './fixtures/http-api.ts';
 
 const execute = promisify(execFile);
 const prefix = join(tmpdir(), 'glink-baseline-');
@@ -18,6 +22,7 @@ describe('Pinned workspace baselines and Git references through the public HTTP 
   let repository: string;
   let origin: string;
   let server: Server;
+  let hosting: ReturnType<typeof createTestGitHostingService>;
 
   async function git(...args: string[]) {
     const { stdout } = await execute('git', [
@@ -84,7 +89,11 @@ describe('Pinned workspace baselines and Git references through the public HTTP 
     await git('init', '-b', 'main');
     await commit('Base');
 
-    server = createServer(await createGlinkRequestHandler({ glinkHome: home }));
+    hosting = createTestGitHostingService();
+    server = createServer(await createTestWorkspaceRequestHandler({
+      glinkHome: home,
+      gitHosting: hosting,
+    }));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
@@ -98,6 +107,7 @@ describe('Pinned workspace baselines and Git references through the public HTTP 
     await new Promise<void>((fulfill, reject) => {
       server.close((error) => error ? reject(error) : fulfill());
     });
+    hosting.close();
     if (!directory.startsWith(prefix)) {
       throw new Error('Unexpected fixture path');
     }

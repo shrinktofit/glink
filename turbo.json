@@ -26,17 +26,17 @@
       ],
       "outputs": []
     },
-    "pkg": {
+    "deploy:stage": {
       "dependsOn": [
         "build"
       ],
       "cache": false
     },
-    "typecheck": {
+    "pkg": {
       "dependsOn": [
-        "^build"
+        "deploy:stage"
       ],
-      "outputs": []
+      "cache": false
     }
   }
 }

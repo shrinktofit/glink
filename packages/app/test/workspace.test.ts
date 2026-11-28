@@ -36,7 +36,11 @@ import {
   type WorkspaceProjectStatus,
 } from '@glink/protocol/workspace';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createGlinkRequestHandler } from '../src/workspace/workspace-request-handler.ts';
+
+import {
+  createTestGitHostingService,
+  createTestWorkspaceRequestHandler,
+} from './fixtures/http-api.ts';
 
 const execute = promisify(execFile);
 const temporaryPrefix = join(tmpdir(), 'glink-workspace-');
@@ -46,6 +50,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
   let home: string;
   let origin: string;
   let server: Server;
+  let hosting: ReturnType<typeof createTestGitHostingService>;
 
   async function git(path: string, ...args: string[]) {
     const { stdout } = await execute(
@@ -83,7 +88,11 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
   }
 
   async function start() {
-    server = createServer(await createGlinkRequestHandler({ glinkHome: home }));
+    hosting = createTestGitHostingService();
+    server = createServer(await createTestWorkspaceRequestHandler({
+      glinkHome: home,
+      gitHosting: hosting,
+    }));
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
@@ -97,6 +106,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     await new Promise<void>((fulfill, reject) =>
       server.close((error) => (error ? reject(error) : fulfill())),
     );
+    hosting.close();
   }
 
   async function request<T>(

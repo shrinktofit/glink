@@ -1,18 +1,15 @@
-import { defineConfig, globalIgnores } from 'eslint/config';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import globals from 'globals';
 import stf from '@shrinktofit/eslint-config';
 import node from '@shrinktofit/eslint-config/node';
 import vue from '@shrinktofit/eslint-config/vue';
 
 export default defineConfig([
-  globalIgnores([
-    '**/lib/',
-    '**/dist/',
-    '**/.pkg/',
-    '**/coverage/',
-    '**/.local/',
-    '**/.turbo/',
-  ]),
+  includeIgnoreFile([
+    fileURLToPath(new URL('.gitignore', import.meta.url)),
+    fileURLToPath(new URL('packages/app/.gitignore', import.meta.url)),
+  ], { gitignoreResolution: true }),
   {
     settings: {
       node: {
@@ -35,6 +32,9 @@ export default defineConfig([
       'packages/*/*.config.ts',
       'packages/app/**/*.ts',
       'packages/mcp/**/*.ts',
+      'packages/extension-*/**/*.ts',
+      'packages/contribution-point-service/**/*.ts',
+      'packages/utils/**/*.ts',
     ],
     extends: [node.configs.recommended],
   },
