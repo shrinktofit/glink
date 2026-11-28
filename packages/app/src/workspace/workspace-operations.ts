@@ -11,6 +11,7 @@ import {
   type WorkspaceDocument,
 } from '@glink/protocol/workspace';
 import { GitIndexTransaction } from '../git/worktree.ts';
+import { withGitReferences } from '../git/reference-queue.ts';
 import { readProjectCommits, readProjectStatus } from './workspace-git.ts';
 import { WorkspaceStore } from './workspace-store.ts';
 import { WorkspaceError } from './workspace-error.ts';
@@ -164,60 +165,61 @@ export async function commitWorkspace(
   for (const projectId of ordered) {
     const project = store.project(document, projectId);
     try {
-      await GitIndexTransaction.run(project.worktreePath, async (index) => {
-        const before = snapshots.get(projectId)!;
-        const currentDocument = await store.get(id);
-        const currentProject = store.project(currentDocument, projectId);
-        if (!currentProject.enabled) {
-          throw new WorkspaceError(`${project.name} 已停用，不参与工作区提交。`, 409);
-        }
-        const blockers = await readDisabledSubmodulePointers(currentProject,
-          currentDocument.projects.filter((child) => !child.enabled));
-        const current = await readProjectStatus(currentProject);
-        const blockedPointer = projectPointerCommitBlocker(current, blockers);
-        if (blockedPointer) {
-          throw blockedPointer;
-        }
-        if (current.head !== before.head || current.indexFingerprint !== before.indexFingerprint
-          || (input.amend && current.baselineCommit !== before.baselineCommit)) {
-          throw new WorkspaceError(`${project.name} changed during the workspace commit.`, 409);
-        }
-        for (const edge of document.connections.filter(
-          (edge) =>
-            edge.from === projectId
-            && edge.kind === WorkspaceConnectionKind.submodule
-            && result.committed.some((entry) => entry.projectId === edge.to),
-        )) {
-          const child = store.project(document, edge.to);
-          const path = relative(project.worktreePath, child.worktreePath).replaceAll('\\', '/');
-          if (current.unstaged.some((file) => file.path === path && file.stageBlockedReason)) {
-            continue;
+      await withGitReferences(project.worktreePath, () =>
+        GitIndexTransaction.run(project.worktreePath, async (index) => {
+          const before = snapshots.get(projectId)!;
+          const currentDocument = await store.get(id);
+          const currentProject = store.project(currentDocument, projectId);
+          if (!currentProject.enabled) {
+            throw new WorkspaceError(`${project.name} 已停用，不参与工作区提交。`, 409);
           }
-          const indexEntry = await runGit(project.worktreePath, [
-            'ls-files',
-            '--stage',
-            '--',
-            path,
-          ]);
-          if (!indexEntry.startsWith(`160000 ${snapshots.get(child.id)!.head} 0\t`)) {
-            throw new WorkspaceError(
-              `The staged submodule revision for ${child.name} needs review.`,
-              409,
-            );
+          const blockers = await readDisabledSubmodulePointers(currentProject,
+            currentDocument.projects.filter((child) => !child.enabled));
+          const current = await readProjectStatus(currentProject);
+          const blockedPointer = projectPointerCommitBlocker(current, blockers);
+          if (blockedPointer) {
+            throw blockedPointer;
           }
-          await index.change(path, GitIndexAction.stage, blockers);
-        }
-        if (!input.amend && !(await index.readChanges()).staged.length) {
-          result.skipped.push(projectId);
-          return;
-        }
-        await index.commit({
-          message: input.message.trim(),
-          amend: input.amend ?? false,
-        });
-        const sha = (await runGit(project.worktreePath, ['rev-parse', 'HEAD'])).trim();
-        result.committed.push({ projectId, sha });
-      });
+          if (current.head !== before.head || current.indexFingerprint !== before.indexFingerprint
+            || (input.amend && current.baselineCommit !== before.baselineCommit)) {
+            throw new WorkspaceError(`${project.name} changed during the workspace commit.`, 409);
+          }
+          for (const edge of document.connections.filter(
+            (edge) =>
+              edge.from === projectId
+              && edge.kind === WorkspaceConnectionKind.submodule
+              && result.committed.some((entry) => entry.projectId === edge.to),
+          )) {
+            const child = store.project(document, edge.to);
+            const path = relative(project.worktreePath, child.worktreePath).replaceAll('\\', '/');
+            if (current.unstaged.some((file) => file.path === path && file.stageBlockedReason)) {
+              continue;
+            }
+            const indexEntry = await runGit(project.worktreePath, [
+              'ls-files',
+              '--stage',
+              '--',
+              path,
+            ]);
+            if (!indexEntry.startsWith(`160000 ${snapshots.get(child.id)!.head} 0\t`)) {
+              throw new WorkspaceError(
+                `The staged submodule revision for ${child.name} needs review.`,
+                409,
+              );
+            }
+            await index.change(path, GitIndexAction.stage, blockers);
+          }
+          if (!input.amend && !(await index.readChanges()).staged.length) {
+            result.skipped.push(projectId);
+            return;
+          }
+          await index.commit({
+            message: input.message.trim(),
+            amend: input.amend ?? false,
+          });
+          const sha = (await runGit(project.worktreePath, ['rev-parse', 'HEAD'])).trim();
+          result.committed.push({ projectId, sha });
+        }));
     } catch (error: unknown) {
       result.failed = {
         projectId,

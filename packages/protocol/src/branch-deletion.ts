@@ -7,7 +7,6 @@ export enum BranchDeletionCheck {
   worktrees = 'worktrees',
   workspaces = 'workspaces',
   commits = 'commits',
-  merged = 'merged',
 }
 
 export const branchDeletionChecks = [
@@ -15,7 +14,6 @@ export const branchDeletionChecks = [
   { id: BranchDeletionCheck.worktrees, description: '检查所有工作树的分支占用' },
   { id: BranchDeletionCheck.workspaces, description: '检查所有工作区的关联及基线引用' },
   { id: BranchDeletionCheck.commits, description: '检查提交是否有其它保留引用' },
-  { id: BranchDeletionCheck.merged, description: '检查 Git 安全删除条件' },
 ];
 
 export interface BranchDeletionProgress {

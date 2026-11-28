@@ -13,6 +13,7 @@ import { GitSubmoduleDirtyError } from './git-submodule-dirty-error.ts';
 import { readChangesSnapshot, readStatusEntries, type StatusEntry } from './read-changes.ts';
 import { runGit } from './run-git.ts';
 import { withGitIndex } from './index-queue.ts';
+import { withGitReferences } from './reference-queue.ts';
 import { indexStageBlocker } from './index-stage-blocker.ts';
 
 export async function readWorktreeStatus(
@@ -301,5 +302,6 @@ export function changeIndexPaths(
 }
 
 export function commitWorktree(repoPath: string, input: GitCommitInput) {
-  return GitIndexTransaction.run(repoPath, (index) => index.commit(input));
+  return withGitReferences(repoPath, () =>
+    GitIndexTransaction.run(repoPath, (index) => index.commit(input)));
 }

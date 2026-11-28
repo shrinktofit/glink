@@ -1,16 +1,22 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import process from 'node:process';
+import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
   branchDeletionPath,
   BranchDeletionCheck,
+  gitCheckoutPlanPath,
+  gitCheckoutDetachedPath,
   PreflightState,
   type BranchDeletionEvent,
   type BranchDeletionPlan,
+  type GitCheckoutPlan,
 } from '@glink/protocol/git';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -55,6 +61,32 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     return post(`${branchDeletionPath}/execute`, { token: plan.token });
   }
 
+  async function createMissingWorktree(branch?: string) {
+    const linked = join(directory, 'missing-worktree');
+    await git(
+      'worktree',
+      'add',
+      '--lock',
+      '--reason',
+      'initializing',
+      ...(branch ? [] : ['--detach']),
+      linked,
+      branch ?? 'main',
+    );
+    if (!resolve(linked).startsWith(resolve(prefix))) {
+      throw new Error('Unexpected temporary worktree directory.');
+    }
+    await rm(linked, { recursive: true, force: true });
+    return linked;
+  }
+
+  async function configureMissingUpstream() {
+    await git('remote', 'add', 'origin', repoPath);
+    await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    await git('branch', '--set-upstream-to=origin/topic', 'topic');
+    await git('update-ref', '-d', 'refs/remotes/origin/topic');
+  }
+
   beforeEach(async () => {
     directory = await mkdtemp(prefix);
     repoPath = join(directory, 'repository');
@@ -95,7 +127,7 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     expect(plan.token).toBeTruthy();
     expect(plan.retainingRefs).toContain('refs/heads/main');
     expect(plan.checks.every((check) => check.state === PreflightState.ok)).toBe(true);
-    expect(events.filter((event) => 'progress' in event)).toHaveLength(10);
+    expect(events.filter((event) => 'progress' in event)).toHaveLength(8);
     expect((await remove(plan)).status).toBe(200);
     await expect(git('show-ref', '--verify', 'refs/heads/topic')).rejects.toThrow();
     expect(await git('symbolic-ref', '--short', 'HEAD')).toBe('main');
@@ -119,21 +151,208 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     }
   });
 
-  it('blocks commits retained only by detached HEAD and reflog', async () => {
+  it('allows an unrelated unavailable worktree and preserves its locked registration', async () => {
+    /// @case Git lists a locked, detached worktree whose directory is unavailable.
+    /// @expect An unused merged branch can be deleted without accessing or pruning that worktree.
+    await createMissingWorktree();
+    const listing = await git('worktree', 'list', '--porcelain');
+    expect(listing).toContain('locked initializing');
+    const { plan } = await preflight();
+    expect(plan.checks.find((check) => check.id === BranchDeletionCheck.worktrees))
+      .toMatchObject({ state: PreflightState.ok });
+    expect(plan.token).toBeTruthy();
+    expect((await remove(plan)).status).toBe(200);
+    expect(await git('worktree', 'list', '--porcelain')).toBe(listing);
+  });
+
+  it('keeps protecting a branch registered in an unavailable worktree', async () => {
+    /// @case The unavailable locked worktree is registered as checking out the target branch.
+    /// @expect Git's registration still blocks deletion and identifies the occupying worktree.
+    const linked = await createMissingWorktree('topic');
+    const { plan } = await preflight();
+    const check = plan.checks.find((entry) => entry.id === BranchDeletionCheck.worktrees)!;
+    expect(check.state).toBe(PreflightState.error);
+    expect(check.detail).toContain('分支正被以下工作树使用');
+    expect(check.detail).toContain(linked.replaceAll('\\', '/'));
+    expect(plan.token).toBeUndefined();
+  });
+
+  it('allows a retained branch with a missing upstream', async () => {
+    /// @case A merged branch still names an upstream that has been pruned.
+    /// @expect Its surviving references permit deletion without repairing upstream configuration.
+    await configureMissingUpstream();
+    const { plan } = await preflight();
+    expect(plan.token).toBeTruthy();
+    expect((await remove(plan)).status).toBe(200);
+    await expect(git('show-ref', '--verify', 'refs/heads/topic')).rejects.toThrow();
+    expect(await git('config', '--get', 'remote.origin.url')).toBe(repoPath);
+  });
+
+  it('deletes a tag-retained branch independently of HEAD and a missing upstream', async () => {
+    /// @case A tag retains topic's unique commit; HEAD does not contain it and upstream is gone.
+    /// @expect The retained history permits deletion while HEAD and the tag stay unchanged.
+    await configureMissingUpstream();
+    await git('switch', 'topic');
+    await git('commit', '--allow-empty', '-m', 'Unmerged topic');
+    await git('tag', 'retained');
+    const tip = await git('rev-parse', 'topic');
+    await git('switch', 'main');
+    const head = await git('rev-parse', 'HEAD');
+    const { plan } = await preflight();
+    expect(plan.checks.find((check) => check.id === BranchDeletionCheck.commits)?.state)
+      .toBe(PreflightState.ok);
+    expect(plan.token).toBeTruthy();
+    expect((await remove(plan)).status).toBe(200);
+    expect(await git('rev-parse', 'HEAD')).toBe(head);
+    expect(await git('rev-parse', 'refs/tags/retained')).toBe(tip);
+    await expect(git('show-ref', '--verify', 'refs/heads/topic')).rejects.toThrow();
+  });
+
+  it('keeps confirmation valid if an unrelated upstream reappears', async () => {
+    /// @case main retains topic, then a missing upstream returns before confirmation.
+    /// @expect Deletion succeeds because upstream is not part of the repository-wide safety rule.
+    await configureMissingUpstream();
+    const { plan } = await preflight();
+    expect(plan.token).toBeTruthy();
+    await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    expect((await remove(plan)).status).toBe(200);
+    expect(await git('rev-parse', 'refs/remotes/origin/topic')).toBe(plan.commit);
+  });
+
+  it('rechecks retaining references after a concurrent amend in another worktree', async () => {
+    /// @case main is the sole retaining branch, and an amend replaces it in another worktree.
+    /// @expect Deletion waits for amend, then detects the lost protection and preserves topic.
+    await git('switch', '--detach');
+    const linked = join(directory, 'linked');
+    await git('worktree', 'add', linked, 'main');
+    const { plan } = await preflight();
+    expect(plan.token).toBeTruthy();
+    await writeFile(join(linked, 'file.txt'), 'amended root\n');
+    await git('-C', linked, 'add', 'file.txt');
+
+    const hooks = join(directory, 'hooks');
+    const marker = join(directory, 'commit-started');
+    const release = join(directory, 'commit-release');
+    const script = join(directory, 'pause-commit.ts');
+    await mkdir(hooks);
+    await writeFile(script, `
+      import { existsSync, writeFileSync } from 'node:fs';
+      const [marker, release] = process.argv.slice(2);
+      writeFileSync(marker, 'started');
+      const deadline = Date.now() + 10000;
+      while (!existsSync(release)) {
+        if (Date.now() > deadline) throw new Error('Timed out waiting for commit release');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+    `);
+    const command = [
+      process.execPath,
+      script,
+      marker,
+      release,
+    ]
+      .map((path) => `"${path.replaceAll('\\', '/')}"`).join(' ');
+    await writeFile(join(hooks, 'pre-commit'), `#!/bin/sh\nexec ${command}\n`, { mode: 0o755 });
+    await git('config', 'core.hooksPath', hooks);
+
+    const pendingCommit = post('/api/git/commit', {
+      repoPath: linked,
+      message: 'Replace root commit',
+      amend: true,
+    });
+    let pendingDeletion: Promise<Response> | undefined;
+    let deleted = false;
+    try {
+      await expect.poll(() => existsSync(marker), { timeout: 5000 }).toBe(true);
+      const received = once(server, 'request');
+      pendingDeletion = remove(plan).then((response) => {
+        deleted = true;
+        return response;
+      });
+      await received;
+      await setTimeout(500);
+      expect(deleted).toBe(false);
+      await writeFile(release, 'release');
+      expect((await pendingCommit).status).toBe(200);
+      expect((await pendingDeletion).status).toBe(409);
+      expect(await git('rev-parse', 'topic')).toBe(plan.commit);
+      expect(await git('rev-parse', 'main')).not.toBe(plan.commit);
+    } finally {
+      await writeFile(release, 'release');
+      await Promise.allSettled([pendingCommit, pendingDeletion]);
+    }
+  }, 20000);
+
+  it('warns about unretained commits and permits confirmed deletion', async () => {
     /// @case topic owns a unique commit, and HEAD is detached at that same commit.
-    /// @expect Detached HEAD is not a persistent reference, even when git -d would allow deletion.
+    /// @expect The user can acknowledge the warning and delete the branch without moving HEAD.
     await git('switch', 'topic');
     await git('commit', '--allow-empty', '-m', 'Unique');
     await git('switch', '--detach');
     const { plan } = await preflight();
-    expect(plan.token).toBeUndefined();
+    expect(plan.token).toBeTruthy();
     expect(plan.checks.find((check) => check.id === BranchDeletionCheck.commits)?.state)
-      .toBe(PreflightState.error);
+      .toBe(PreflightState.warn);
+    expect(await git('rev-parse', 'topic')).toBe(plan.commit);
+    expect((await remove(plan)).status).toBe(200);
+    expect(await git('rev-parse', 'HEAD')).toBe(plan.commit);
+    await expect(git('show-ref', '--verify', 'refs/heads/topic')).rejects.toThrow();
   });
 
-  it('honors Git upstream merge rules even when another branch retains the commits', async () => {
+  it('lets the user discard the sole backup branch created for a detached commit', async () => {
+    /// @case Protected checkout creates a backup branch for otherwise-unreferenced detached work.
+    /// @expect A warning permits confirmed deletion of that backup without recreating it.
+    const initial = await git('rev-parse', 'main');
+    await git('switch', '--detach');
+    await git('commit', '--allow-empty', '-m', 'Detached work');
+    const detached = await git('rev-parse', 'HEAD');
+    const response = await fetch(`${origin}${gitCheckoutPlanPath}?${new URLSearchParams({
+      repoPath,
+      target: initial,
+    })}`);
+    expect(response.status).toBe(200);
+    const checkout = await response.json() as GitCheckoutPlan;
+    expect(checkout.backupBranch).toBeTruthy();
+    expect((await post(gitCheckoutDetachedPath, {
+      repoPath,
+      target: initial,
+      expected: checkout.current,
+      backupBranch: checkout.backupBranch,
+    })).status).toBe(200);
+    expect(await git('rev-parse', checkout.backupBranch!)).toBe(detached);
+    const { plan } = await preflight(checkout.backupBranch);
+    expect(plan.retainingRefs).toEqual([]);
+    expect(plan.checks.find((check) => check.id === BranchDeletionCheck.commits))
+      .toMatchObject({ state: PreflightState.warn });
+    expect(plan.token).toBeTruthy();
+    expect((await remove(plan)).status).toBe(200);
+    expect(await git('for-each-ref', '--format=%(refname)', 'refs/heads/'))
+      .toBe('refs/heads/main\nrefs/heads/topic');
+    expect(await git('rev-parse', 'HEAD')).toBe(initial);
+  });
+
+  it('requires fresh warning confirmation after losing the last retaining reference', async () => {
+    /// @case A safe confirmation exists, but its sole retaining branch disappears before execution.
+    /// @expect The old token is rejected; a new warning plan can be explicitly confirmed.
+    await git('switch', '--detach');
+    const { plan } = await preflight();
+    await git('branch', '-D', 'main');
+    const rejected = await remove(plan);
+    expect(rejected.status).toBe(409);
+    expect((await rejected.json()).error).toContain('重新检查并确认');
+    expect(await git('rev-parse', 'topic')).toBe(plan.commit);
+    const warning = (await preflight()).plan;
+    expect(warning.token).toBeTruthy();
+    expect(warning.token).not.toBe(plan.token);
+    expect(warning.checks.find((check) => check.id === BranchDeletionCheck.commits)?.state)
+      .toBe(PreflightState.warn);
+    expect((await remove(warning)).status).toBe(200);
+    await expect(git('show-ref', '--verify', 'refs/heads/topic')).rejects.toThrow();
+  });
+
+  it('allows a retained branch even when its upstream predates its tip', async () => {
     /// @case topic is merged into main but its configured upstream still predates its tip.
-    /// @expect Deletion is blocked rather than falling back to -D or ignoring the upstream.
+    /// @expect Retention by main permits deletion independently of the configured upstream.
     await git('branch', 'upstream');
     await git('switch', 'topic');
     await git('commit', '--allow-empty', '-m', 'Topic');
@@ -142,9 +361,9 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     await git('merge', '--ff-only', 'topic');
     const { plan } = await preflight();
     expect(plan.retainingRefs).toContain('refs/heads/main');
-    expect(plan.token).toBeUndefined();
-    expect(plan.checks.find((check) => check.id === BranchDeletionCheck.merged)?.state)
-      .toBe(PreflightState.error);
+    expect(plan.token).toBeTruthy();
+    expect((await remove(plan)).status).toBe(200);
+    await expect(git('show-ref', '--verify', 'refs/heads/topic')).rejects.toThrow();
   });
 
   it('accepts commits retained by a tag and keeps remote-tracking branches', async () => {
@@ -163,6 +382,30 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     expect(await git('rev-parse', 'HEAD')).toBe(head);
     expect(await git('rev-parse', 'refs/remotes/origin/topic')).toBe(head);
     expect(await git('rev-parse', 'refs/tags/retained^{commit}')).toBe(head);
+  });
+
+  it('gives the same retention decision from worktrees at different HEADs', async () => {
+    /// @case A retained topic has not been merged into main; a linked worktree sits at topic.
+    /// @expect Either entry point permits deletion, and neither HEAD or remaining branch moves.
+    await git('switch', 'topic');
+    await git('commit', '--allow-empty', '-m', 'Retained topic');
+    const tip = await git('rev-parse', 'HEAD');
+    await git('branch', 'keeper');
+    await git('switch', 'main');
+    const main = await git('rev-parse', 'HEAD');
+    const linked = join(directory, 'detached');
+    await git('worktree', 'add', '--detach', linked, 'topic');
+    const fromMain = (await preflight()).plan;
+    const fromLinked = (await preflight('topic', linked)).plan;
+    expect(fromMain.token).toBeTruthy();
+    expect(fromLinked.token).toBeTruthy();
+    expect(fromMain.retainingRefs).toEqual(['refs/heads/keeper']);
+    expect(fromLinked.retainingRefs).toEqual(fromMain.retainingRefs);
+    expect((await remove(fromMain)).status).toBe(200);
+    expect(await git('rev-parse', 'HEAD')).toBe(main);
+    expect(await git('-C', linked, 'rev-parse', 'HEAD')).toBe(tip);
+    expect(await git('rev-parse', 'keeper')).toBe(tip);
+    expect((await remove(fromLinked)).status).toBe(409);
   });
 
   it.each(['binding', 'baseline'] as const)('protects disabled projects using %s', async (use) => {
@@ -238,13 +481,14 @@ describe('Protected local branch deletion through HTTP in temporary repositories
     expect(await git('-C', other, 'symbolic-ref', '--short', 'HEAD')).toBe('topic');
   });
 
-  it('requires new confirmation if the comparison HEAD moves', async () => {
-    /// @case topic stays unchanged, but main receives a commit after preflight.
-    /// @expect The changed merge-check snapshot invalidates confirmation without deleting topic.
+  it('keeps confirmation valid when HEAD advances and still retains the branch', async () => {
+    /// @case topic stays unchanged, but main receives a descendant commit after preflight.
+    /// @expect Deletion succeeds because the branch remains protected by main.
     const { plan } = await preflight();
     await git('commit', '--allow-empty', '-m', 'Later');
-    expect((await remove(plan)).status).toBe(409);
-    expect(await git('rev-parse', 'topic')).toBe(plan.commit);
+    const head = await git('rev-parse', 'HEAD');
+    expect((await remove(plan)).status).toBe(200);
+    expect(await git('rev-parse', 'HEAD')).toBe(head);
   });
 
   it('blocks deletion if a registered workspace cannot be read', async () => {

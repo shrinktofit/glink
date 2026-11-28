@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   branchDeletionChecks,
+  BranchDeletionCheck,
   PreflightState,
   type BranchDeletionPlan,
 } from '@glink/protocol/git';
@@ -52,7 +53,10 @@ describe('Branch deletion confirmation and repository context menu', () => {
     expect(remove).not.toHaveBeenCalled();
     await flushPromises();
     expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(false);
-    expect(wrapper.text()).toContain('feature/topic');
+    expect(wrapper.get('h2').text()).toBe('删除本地分支「feature/topic」');
+    expect(wrapper.text()).not.toContain('C:/fixture');
+    expect(wrapper.text()).not.toContain(safePlan.commit);
+    expect(wrapper.text()).not.toContain('检查 Git 安全删除条件');
     await wrapper.get('button.destructive').trigger('click');
     await flushPromises();
     expect(remove).toHaveBeenCalledExactlyOnceWith('confirmation');
@@ -69,6 +73,50 @@ describe('Branch deletion confirmation and repository context menu', () => {
     expect(wrapper.emitted('close')).toHaveLength(1);
     wrapper.unmount();
     expect(signal.aborted).toBe(true);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('allows explicit confirmation of a retention warning', async () => {
+    /// @case Git found no other retaining refs, and preflight issued a warning confirmation token.
+    /// @expect Show the warning and permit deletion only after the user explicitly confirms.
+    const { wrapper, prepare, remove } = openDialog();
+    await flushPromises();
+    prepare.mockResolvedValueOnce({
+      ...safePlan,
+      retainingRefs: [],
+      checks: safePlan.checks.map((check) => check.id === BranchDeletionCheck.commits
+        ? { ...check, state: PreflightState.warn, detail: '删除后可能丢失提交历史。' }
+        : check),
+    });
+    await wrapper.get('footer button:nth-child(2)').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.preflight-checks > .warn').text()).toContain('删除后可能丢失提交历史');
+    expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    await wrapper.get('button.destructive').trigger('click');
+    await flushPromises();
+    expect(remove).toHaveBeenCalledExactlyOnceWith('confirmation');
+  });
+
+  it('still blocks errors alongside a retention warning', async () => {
+    /// @case A warning exists, but the branch is also occupied by a worktree.
+    /// @expect Even with a token present, the error keeps confirmation disabled.
+    const { wrapper, prepare, remove } = openDialog();
+    await flushPromises();
+    prepare.mockResolvedValueOnce({
+      ...safePlan,
+      retainingRefs: [],
+      checks: safePlan.checks.map((check) => ({
+        ...check,
+        state: check.id === BranchDeletionCheck.commits
+          ? PreflightState.warn
+          : check.id === BranchDeletionCheck.worktrees ? PreflightState.error : PreflightState.ok,
+      })),
+    });
+    await wrapper.get('footer button:nth-child(2)').trigger('click');
+    await flushPromises();
+    expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(true);
+    await wrapper.get('button.destructive').trigger('click');
     expect(remove).not.toHaveBeenCalled();
   });
 
@@ -99,7 +147,7 @@ describe('Branch deletion confirmation and repository context menu', () => {
   it('locks concurrent interaction and invalidates confirmation after failure', async () => {
     /// @case A slow deletion is clicked twice, then rejected because repository state changed.
     /// @expect One request is sent, cancellation waits for execution, and the token is not reused.
-    const { wrapper, remove } = openDialog();
+    const { wrapper, prepare, remove } = openDialog();
     let rejectDelete: (error: Error) => void = () => {
       throw new Error('Deletion did not start');
     };
@@ -119,6 +167,21 @@ describe('Branch deletion confirmation and repository context menu', () => {
     expect(wrapper.text()).toContain('分支已变化');
     expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(true);
     expect(wrapper.emitted('deleted')).toBeUndefined();
+    prepare.mockResolvedValueOnce({
+      ...safePlan,
+      token: 'reconfirmed-warning',
+      retainingRefs: [],
+      checks: safePlan.checks.map((check) => check.id === BranchDeletionCheck.commits
+        ? { ...check, state: PreflightState.warn, detail: '删除后可能丢失提交历史。' }
+        : check),
+    });
+    await wrapper.get('footer button:nth-child(2)').trigger('click');
+    await flushPromises();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(false);
+    await wrapper.get('button.destructive').trigger('click');
+    await flushPromises();
+    expect(remove).toHaveBeenNthCalledWith(2, 'reconfirmed-warning');
   });
 
   it('marks interrupted preflight as failed and stops its spinner', async () => {

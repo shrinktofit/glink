@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
-import process from 'node:process';
 import {
   BranchDeletionCheck,
   branchDeletionChecks,
@@ -10,26 +8,14 @@ import {
   type BranchDeletionProgress,
   type BranchDeletionResult,
 } from '@glink/protocol/git';
-import { gitIndexPath, withGitIndices } from '../git/index-queue.ts';
+import { gitCommonDirectory, withGitReferences } from '../git/reference-queue.ts';
 import { runGit } from '../git/run-git.ts';
 import { WorkspaceError } from './workspace-error.ts';
 import type { WorkspaceStore } from './workspace-store.ts';
 
-async function readCommonDirectory(path: string, signal?: AbortSignal) {
-  const directory = await realpath((await runGit(path, [
-    'rev-parse',
-    '--path-format=absolute',
-    '--git-common-dir',
-  ], { signal })).trim());
-  return process.platform === 'win32' ? directory.toLowerCase() : directory;
-}
-
 interface PreparedBranchDeletion {
   repoPath: string;
   commonDir: string;
-  indexPaths: string[];
-  comparisonRef?: string;
-  comparisonCommit?: string;
   plan: BranchDeletionPlan;
 }
 
@@ -47,7 +33,8 @@ export class BranchDeletionService {
   ): Promise<BranchDeletionPlan> {
     const prepared = await this._inspect(repoPath, branch, onProgress, signal);
     signal?.throwIfAborted();
-    if (prepared.plan.checks.every((check) => check.state === PreflightState.ok)) {
+    if (prepared.plan.checks.every((check) =>
+      check.state === PreflightState.ok || check.state === PreflightState.warn)) {
       prepared.plan.token = randomUUID();
       // Discard abandoned confirmations without persisting deletion capabilities.
       if (this._plans.size >= 100) {
@@ -64,22 +51,29 @@ export class BranchDeletionService {
       throw new WorkspaceError('删除计划已失效，请重新检查。', 409);
     }
     this._plans.delete(token);
-    return this._store.mutate(() => withGitIndices(prepared.indexPaths, async () => {
+    return this._store.mutate(() => withGitReferences(prepared.repoPath, async () => {
       const current = await this._inspect(prepared.repoPath, prepared.plan.branch);
-      const blocked = current.plan.checks.find((check) => check.state !== PreflightState.ok);
+      const blocked = current.plan.checks.find((check) =>
+        check.state !== PreflightState.ok && check.state !== PreflightState.warn);
       if (blocked) {
         throw new WorkspaceError(blocked.detail ?? '分支现在不能安全删除，请重新检查。', 409);
       }
       if (current.commonDir !== prepared.commonDir
-        || current.plan.commit !== prepared.plan.commit
-        || current.comparisonRef !== prepared.comparisonRef
-        || current.comparisonCommit !== prepared.comparisonCommit) {
-        throw new WorkspaceError('分支或合并检查目标已变化，请重新检查并确认。', 409);
+        || current.plan.commit !== prepared.plan.commit) {
+        throw new WorkspaceError('仓库或分支提交已变化，请重新检查并确认。', 409);
       }
-      // Git rechecks worktree occupancy and merge safety; never fall back to -D.
+      if (prepared.plan.retainingRefs.length && !current.plan.retainingRefs.length) {
+        throw new WorkspaceError(
+          '其他保留引用已消失，删除后可能丢失提交历史。请重新检查并确认。',
+          409,
+        );
+      }
+      // Our repository-wide retention policy was revalidated above. --force skips Git's
+      // HEAD/upstream merge policy; Git still refuses branches occupied by a worktree.
       await runGit(prepared.repoPath, [
         'branch',
         '--delete',
+        '--force',
         '--',
         prepared.plan.branch,
       ]);
@@ -105,7 +99,6 @@ export class BranchDeletionService {
     const prepared: PreparedBranchDeletion = {
       repoPath,
       commonDir: '',
-      indexPaths: [],
       plan,
     };
     const ref = `refs/heads/${branch}`;
@@ -135,7 +128,7 @@ export class BranchDeletionService {
             '--end-of-options',
             `${ref}^{commit}`,
           ], { signal })).trim();
-          prepared.commonDir = await readCommonDirectory(repoPath, signal);
+          prepared.commonDir = await gitCommonDirectory(repoPath, signal);
           break;
         }
         case BranchDeletionCheck.worktrees: {
@@ -151,10 +144,6 @@ export class BranchDeletionService {
             const paths = occupied.map((fields) =>
               fields.find((field) => field.startsWith('worktree '))!.slice(9));
             throw new Error('分支正被以下工作树使用：\n' + paths.join('\n'));
-          }
-          for (const fields of entries.filter((fields) => !fields.includes('bare'))) {
-            const path = fields.find((field) => field.startsWith('worktree '))!.slice(9);
-            prepared.indexPaths.push(await gitIndexPath(path, signal));
           }
           break;
         }
@@ -180,7 +169,7 @@ export class BranchDeletionService {
               let directory = directories.get(project.worktreePath);
               if (!directory) {
                 // Git identifies the repository shared by linked worktrees and submodules.
-                directory = await readCommonDirectory(project.worktreePath, signal);
+                directory = await gitCommonDirectory(project.worktreePath, signal);
                 directories.set(project.worktreePath, directory);
               }
               if (directory === prepared.commonDir) {
@@ -207,39 +196,8 @@ export class BranchDeletionService {
             .filter(([name, symbolic]) => name && name !== ref && !symbolic)
             .map(([name]) => name);
           if (!plan.retainingRefs.length) {
-            throw new Error('此分支的提交没有其它分支或标签保留，删除后可能丢失。Detached HEAD 和 reflog 不计入保留引用。');
-          }
-          break;
-        }
-        case BranchDeletionCheck.merged: {
-          const listing = await runGit(repoPath, [
-            'for-each-ref',
-            '--format=%(refname)%00%(upstream)',
-            ref,
-          ], { signal });
-          const upstream = listing.trim().split(/\r?\n/).map((line) => line.split('\0'))
-            .find(([name]) => name === ref)?.[1];
-          prepared.comparisonRef = upstream?.length ? upstream : 'HEAD';
-          prepared.comparisonCommit = (await runGit(repoPath, [
-            'rev-parse',
-            '--verify',
-            '--end-of-options',
-            `${prepared.comparisonRef}^{commit}`,
-          ], { signal })).trim();
-          try {
-            await runGit(repoPath, [
-              'merge-base',
-              '--is-ancestor',
-              plan.commit,
-              prepared.comparisonCommit,
-            ], { signal });
-          } catch (error: unknown) {
-            if ((error as { code?: number }).code !== 1) {
-              throw error;
-            }
-            throw new Error(`此分支尚未完全合入 ${prepared.comparisonRef}，不能安全删除。`, {
-              cause: error,
-            });
+            state = PreflightState.warn;
+            detail = '未发现其他分支或标签保留此提交，删除后可能丢失提交历史。';
           }
           break;
         }

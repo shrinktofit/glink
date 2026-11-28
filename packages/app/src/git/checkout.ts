@@ -10,6 +10,7 @@ import {
   type GitCheckoutResult,
 } from '@glink/protocol/git';
 import { withGitIndex } from './index-queue.ts';
+import { withGitReferences } from './reference-queue.ts';
 import { readStatusEntries } from './read-changes.ts';
 import { runGit } from './run-git.ts';
 
@@ -225,26 +226,27 @@ async function createCheckoutBackup(repoPath: string, input: GitCheckoutInput) {
 export function checkoutWithProtection(
   repoPath: string, input: GitCheckoutInput, switchHead: () => Promise<unknown>,
 ) {
-  return withGitIndex(repoPath, async (): Promise<GitCheckoutResult> => {
-    const backupBranch = await createCheckoutBackup(repoPath, input);
-    try {
-      // Recheck after backup creation as external Git clients do not share our queue.
-      const current = await checkCheckoutState(repoPath);
-      if (current.head !== input.expected.head || current.branch !== input.expected.branch) {
-        throw new GitCheckoutError('当前 HEAD 已变化，请重新检查后再检出。', {
-          issue: GitCheckoutIssue.stateChanged,
+  return withGitReferences(repoPath, () =>
+    withGitIndex(repoPath, async (): Promise<GitCheckoutResult> => {
+      const backupBranch = await createCheckoutBackup(repoPath, input);
+      try {
+        // Recheck after backup creation as external Git clients do not share our queue.
+        const current = await checkCheckoutState(repoPath);
+        if (current.head !== input.expected.head || current.branch !== input.expected.branch) {
+          throw new GitCheckoutError('当前 HEAD 已变化，请重新检查后再检出。', {
+            issue: GitCheckoutIssue.stateChanged,
+          });
+        }
+        await switchHead();
+        const head = (await runGit(repoPath, ['rev-parse', 'HEAD'])).trim();
+        return { head, backupBranch };
+      } catch (error: unknown) {
+        throw new GitCheckoutError(error instanceof Error ? error.message : String(error), {
+          issue: error instanceof GitCheckoutError ? error.checkout.issue : GitCheckoutIssue.failed,
+          backupBranch,
         });
       }
-      await switchHead();
-      const head = (await runGit(repoPath, ['rev-parse', 'HEAD'])).trim();
-      return { head, backupBranch };
-    } catch (error: unknown) {
-      throw new GitCheckoutError(error instanceof Error ? error.message : String(error), {
-        issue: error instanceof GitCheckoutError ? error.checkout.issue : GitCheckoutIssue.failed,
-        backupBranch,
-      });
-    }
-  });
+    }));
 }
 
 export function checkoutDetached(repoPath: string, input: GitCheckoutInput) {

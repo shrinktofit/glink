@@ -25,7 +25,8 @@ const checks = computed(() => branchDeletionChecks.map((check) => ({
   ...progress.value.find((update) => update.id === check.id),
 })));
 const canDelete = computed(() => !!plan.value?.token && !loading.value && !working.value
-  && checks.value.every((check) => check.state === PreflightState.ok));
+  && checks.value.every((check) =>
+    check.state === PreflightState.ok || check.state === PreflightState.warn));
 
 async function prepare() {
   if (working.value) {
@@ -106,20 +107,8 @@ onUnmounted(() => controller?.abort());
     @cancel="working ? $event.preventDefault() : emit('close')"
   >
     <h2 id="delete-branch-title">
-      删除本地分支
+      删除本地分支「{{ branch }}」
     </h2>
-    <p class="branch-name">
-      {{ branch }}
-    </p>
-    <p class="repository muted">
-      {{ repo.repoPath }}
-    </p>
-    <p
-      v-if="plan?.commit"
-      class="revision"
-    >
-      提交 <code>{{ plan.commit }}</code>
-    </p>
     <preflight-checks :checks="checks" />
     <p
       v-if="working"
@@ -188,10 +177,8 @@ onUnmounted(() => controller?.abort());
   overflow: auto;
 }
 .branch-delete-dialog::backdrop { background: #18223466; }
-h2 { font-size: 1.15em; margin-bottom: .7em; }
+h2 { font-size: 1.15em; margin-bottom: .7em; overflow-wrap: anywhere; }
 p { margin: .6em 0; overflow-wrap: anywhere; }
-.branch-name { font-weight: 600; }
-.repository, .revision { font-size: .9em; }
 .execution { display: flex; align-items: center; gap: .65em; }
 .error { color: #c13b35; white-space: pre-wrap; }
 .destructive { background: #ac342b; color: white; }
