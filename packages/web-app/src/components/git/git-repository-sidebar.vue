@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
+import { VMenu } from 'vuetify/components/VMenu';
+import { VList } from 'vuetify/components/VList';
 import type { GitReference, RepositoryOverview } from '@glink/protocol/git';
 import { appKey } from '../../app-context';
 import FileTree from '../file-tree.vue';
 import TreeDisclosure from '../tree-disclosure.vue';
 import { GitView } from './git-navigation';
+import GitBranchMenuItems from './git-branch-menu-items.vue';
 
 const props = defineProps<{
   overview?: RepositoryOverview;
@@ -59,8 +62,8 @@ function showWorktreeMenu(event: MouseEvent, path: string) {
   context.value = {
     kind: SidebarMenuKind.worktree,
     path,
-    x: Math.min(event.clientX, window.innerWidth - 200),
-    y: Math.min(event.clientY, window.innerHeight - 60),
+    x: event.clientX,
+    y: event.clientY,
   };
 }
 
@@ -68,8 +71,8 @@ function showBranchMenu(event: MouseEvent, branch: GitReference) {
   context.value = {
     kind: SidebarMenuKind.branch,
     branch: branch.name,
-    x: Math.min(event.clientX, window.innerWidth - 200),
-    y: Math.min(event.clientY, window.innerHeight - 60),
+    x: event.clientX,
+    y: event.clientY,
   };
 }
 
@@ -243,17 +246,20 @@ function selectReference(reference: GitReference) {
         </button>
       </details>
     </div>
-    <template v-if="context">
-      <div
-        class="menu-dismiss"
-        @click="context = undefined"
-        @contextmenu.prevent="context = undefined"
-      />
-      <div
-        class="worktree-menu command-menu"
+    <v-menu
+      v-if="context"
+      :model-value="true"
+      :target="[context.x, context.y]"
+      context-menu
+      location="bottom start"
+      content-class="command-menu-overlay"
+      :transition="false"
+      @update:model-value="!$event && (context = undefined)"
+    >
+      <v-list
+        class="command-menu"
         role="menu"
-        :style="{ left: `${context.x}px`, top: `${context.y}px` }"
-        @keydown.esc="context = undefined"
+        aria-label="仓库导航操作"
       >
         <button
           v-if="context.kind === SidebarMenuKind.worktree"
@@ -264,23 +270,20 @@ function selectReference(reference: GitReference) {
         >
           彻底删除工作树
         </button>
-        <button
+        <git-branch-menu-items
           v-else
-          role="menuitem"
-          class="danger"
+          :branch="context.branch"
+          :worktrees="overview?.worktrees ?? []"
           :disabled="busy"
-          @click="emit('deleteBranch', context.branch); context = undefined"
-        >
-          删除分支…
-        </button>
-      </div>
-    </template>
+          @open-worktree="emit('openRepository', $event); context = undefined"
+          @delete-branch="emit('deleteBranch', $event); context = undefined"
+        />
+      </v-list>
+    </v-menu>
   </aside>
 </template>
 
 <style scoped lang="less">
-.menu-dismiss { position: fixed; inset: 0; z-index: 40; }
-.worktree-menu { position: fixed; z-index: 41; }
 .repository-sidebar { display: flex;
   flex-direction: column;
   height: 100%;

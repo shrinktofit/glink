@@ -258,7 +258,8 @@ describe('Branch actions grouped by the right-clicked commit', () => {
     await branches[1].trigger('click');
     await flushPromises();
     const submenu = wrapper.get('[role="menu"][aria-label="分支 feature/b 操作"]');
-    await submenu.get('[role="menuitem"]').trigger('click');
+    await submenu.findAll('[role="menuitem"]')
+      .find((item) => item.text() === '删除分支…')!.trigger('click');
     expect(wrapper.emitted('deleteBranch')).toEqual([['feature/b']]);
     expect(wrapper.emitted('checkout')).toBeUndefined();
     expect(wrapper.find('[aria-label="提交操作"]').exists()).toBe(false);

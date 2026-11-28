@@ -2,7 +2,9 @@
 import { useTemplateRef } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
+import type { GitWorktree } from '@glink/protocol/git';
 import { copyText } from '../../copy-text';
+import GitBranchMenuItems from './git-branch-menu-items.vue';
 
 const props = withDefaults(defineProps<{
   x: number;
@@ -10,9 +12,15 @@ const props = withDefaults(defineProps<{
   sha: string;
   checkoutDisabled: boolean;
   branches?: readonly string[];
+  worktrees: readonly GitWorktree[];
   branchActionsDisabled?: boolean;
 }>(), { branches: () => [], branchActionsDisabled: false });
-const emit = defineEmits<{ close: []; checkout: []; deleteBranch: [branch: string] }>();
+const emit = defineEmits<{
+  close: [];
+  checkout: [];
+  openWorktree: [path: string];
+  deleteBranch: [branch: string];
+}>();
 const menu = useTemplateRef<InstanceType<typeof VList>>('menu');
 
 async function copySha() {
@@ -102,13 +110,13 @@ async function copySha() {
             role="menu"
             :aria-label="`分支 ${branch} 操作`"
           >
-            <button
-              role="menuitem"
+            <git-branch-menu-items
+              :branch="branch"
+              :worktrees="worktrees"
               :disabled="branchActionsDisabled"
-              @click="!branchActionsDisabled && emit('deleteBranch', branch)"
-            >
-              删除分支…
-            </button>
+              @open-worktree="emit('openWorktree', $event)"
+              @delete-branch="emit('deleteBranch', $event)"
+            />
           </v-list>
         </v-menu>
       </template>

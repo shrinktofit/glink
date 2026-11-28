@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import './setup-vuetify';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -168,8 +169,10 @@ describe('Branch deletion confirmation and repository context menu', () => {
     await wrapper.get('[aria-label="origin branches"] [title="main"]').trigger('contextmenu');
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
     await wrapper.get('[title="feature/topic"]').trigger('contextmenu');
-    expect(wrapper.get('[role="menuitem"]').text()).toBe('删除分支…');
-    await wrapper.get('[role="menuitem"]').trigger('click');
+    const remove = wrapper.findAll('[role="menuitem"]')
+      .find((item) => item.text() === '删除分支…')!;
+    expect(remove).toBeDefined();
+    await remove.trigger('click');
     expect(wrapper.emitted('deleteBranch')).toEqual([['feature/topic']]);
   });
 });

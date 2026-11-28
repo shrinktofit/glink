@@ -396,10 +396,12 @@ onBeforeUnmount(() => {
         v-model="selectedCommit"
         :refresh-key="historyRefreshKey"
         :references="references"
+        :worktrees="overview?.worktrees ?? []"
         :checkout-disabled="busy || loading || !statusReady"
         :head="status.head"
         :branch="status.branch"
         @checkout="beginCheckout"
+        @open-worktree="emit('openRepository', $event)"
         @delete-branch="beginBranchDeletion"
       />
       <git-local-changes-view

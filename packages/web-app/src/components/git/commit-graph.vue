@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
-import { commitGraphLimit, type GitCommit } from '@glink/protocol/git';
+import { commitGraphLimit, type GitCommit, type GitWorktree } from '@glink/protocol/git';
 import type { GitReferenceLabel } from './git-navigation';
 import { gitRepoServiceKey } from '../../git/git-repo-service';
 import GitCommitContextMenu from './git-commit-context-menu.vue';
@@ -9,6 +9,7 @@ const props = withDefaults(defineProps<{
   maxCommits?: number;
   refreshKey?: number;
   references?: GitReferenceLabel[];
+  worktrees?: readonly GitWorktree[];
   checkoutDisabled?: boolean;
   head?: string;
   branch?: string;
@@ -16,6 +17,7 @@ const props = withDefaults(defineProps<{
   maxCommits: commitGraphLimit,
   refreshKey: 0,
   references: () => [],
+  worktrees: () => [],
   head: undefined,
   branch: undefined,
 });
@@ -24,6 +26,7 @@ const emit = defineEmits<{
   select: [commit: GitCommit];
   loaded: [commits: GitCommit[]];
   checkout: [sha: string];
+  openWorktree: [path: string];
   deleteBranch: [branch: string];
 }>();
 const context = ref<{ sha: string; x: number; y: number }>();
@@ -36,6 +39,11 @@ const contextBranches = computed(() => props.references
 function deleteBranch(branch: string) {
   context.value = undefined;
   emit('deleteBranch', branch);
+}
+
+function openWorktree(path: string) {
+  context.value = undefined;
+  emit('openWorktree', path);
 }
 
 function openContextMenu(event: MouseEvent, commit: GitCommit) {
@@ -298,9 +306,11 @@ const graph = computed(() => {
       :sha="context.sha"
       :checkout-disabled="checkoutDisabled || (!branch && context.sha === head)"
       :branches="contextBranches"
+      :worktrees="worktrees"
       :branch-actions-disabled="checkoutDisabled"
       @close="context = undefined"
       @checkout="checkoutCommit"
+      @open-worktree="openWorktree"
       @delete-branch="deleteBranch"
     />
   </section>
