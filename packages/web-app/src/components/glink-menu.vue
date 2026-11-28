@@ -64,6 +64,13 @@ async function openDevTools() {
         </router-link>
         <router-link
           role="menuitem"
+          :to="{ name: RouteName.workspaceStarter }"
+          @click="open = false"
+        >
+          工作区
+        </router-link>
+        <router-link
+          role="menuitem"
           :to="{
             name: RouteName.worktree,
             params: {

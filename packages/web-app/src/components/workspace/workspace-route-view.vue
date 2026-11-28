@@ -5,9 +5,11 @@ import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import { appKey } from '../../app-context';
 import { RouteName } from '../../router';
 import WorkspacePage from './workspace-page.vue';
+import { useRecentEntriesStore } from '../../ui-state/recent-entries-store';
 
 const props = defineProps<{ name: string }>();
 const app = inject(appKey)!;
+const recents = useRecentEntriesStore();
 const workspace = shallowRef<WorkspaceDocument>();
 const loading = ref(false);
 const error = ref('');
@@ -35,6 +37,7 @@ watch(
       const document = await app.workspaceService.get(matches[0].id, controller.signal);
       if (!controller.signal.aborted) {
         workspace.value = document;
+        recents.recordWorkspace(document.id);
       }
     } catch (cause: unknown) {
       if (!controller.signal.aborted) {
@@ -76,8 +79,8 @@ watch(
       </p>
       <router-link
         class="ws-button"
-        :to="{ name: RouteName.starter }"
-      >返回开始页面</router-link>
+        :to="{ name: RouteName.workspaceStarter }"
+      >返回工作区列表</router-link>
     </template>
   </main>
 </template>

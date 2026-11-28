@@ -20,6 +20,11 @@ describe('Glink menu window commands', () => {
       routes: [
         { path: '/', name: RouteName.starter, component: { template: '<div />' } },
         {
+          path: '/workspace',
+          name: RouteName.workspaceStarter,
+          component: { template: '<div />' },
+        },
+        {
           path: '/worktree/:worktreePath',
           name: RouteName.worktree,
           component: { template: '<div />' },

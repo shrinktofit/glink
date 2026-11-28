@@ -18,6 +18,7 @@ import { appKey } from './app-context';
 import { createGlinkRouter } from './router';
 import { WorkspaceService } from './workspace/workspace-service';
 import { useWorkspaceCommitFilterStore } from './ui-state/workspace-commit-filter-store';
+import { useRecentEntriesStore } from './ui-state/recent-entries-store';
 
 export class App {
   static async create() {
@@ -42,6 +43,7 @@ export class App {
     if (!signal?.aborted) {
       this.catalog.value = catalog;
       this._commitFilter.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
+      this._recentEntries.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
     }
   }
 
@@ -58,7 +60,9 @@ export class App {
     const pinia = createPinia();
     this.vueApp.use(pinia);
     this._commitFilter = useWorkspaceCommitFilterStore(pinia);
+    this._recentEntries = useRecentEntriesStore(pinia);
     this._commitFilter.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
+    this._recentEntries.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
     this.vueApp.use(createVuetify({ theme: { defaultTheme: 'light' } }));
     this.vueApp.use(this.router);
     this.vueApp.provide(gitRepoServiceKey, this.gitRepoService);
@@ -66,4 +70,5 @@ export class App {
   }
 
   private readonly _commitFilter: ReturnType<typeof useWorkspaceCommitFilterStore>;
+  private readonly _recentEntries: ReturnType<typeof useRecentEntriesStore>;
 }

@@ -13,10 +13,12 @@ import {
 import { appKey } from '../../app-context';
 import { RouteName } from '../../router';
 import PreflightChecks from '../preflight-checks.vue';
+import { useRecentEntriesStore } from '../../ui-state/recent-entries-store';
 
 const props = defineProps<{ path: string }>();
 const emit = defineEmits<{ close: [] }>();
 const app = inject(appKey)!;
+const recents = useRecentEntriesStore();
 const dialog = useTemplateRef<HTMLDialogElement>('dialog');
 const plan = ref<WorktreeDeletionPlan>();
 const result = ref<WorktreeDeletionResult>();
@@ -140,13 +142,14 @@ async function remove() {
       }
     });
     if (result.value.deleted.length) {
+      recents.removeWorktrees(result.value.deleted);
       const route = app.router.currentRoute.value;
       const current = String(route.params.worktreePath ?? '').replaceAll('\\', '/').toLowerCase();
       if (route.name === RouteName.worktree && result.value.deleted.some((path) => {
         const root = path.replaceAll('\\', '/').toLowerCase();
         return current === root || current.startsWith(`${root}/`);
       })) {
-        await app.router.replace({ name: RouteName.starter });
+        await app.router.replace({ name: RouteName.workspaceStarter });
       }
       app.deletionVersion.value++;
       await app.refreshCatalog();

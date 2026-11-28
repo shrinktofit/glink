@@ -7,6 +7,7 @@ import { RouteName } from '../../router';
 import GitRepositoryView from './git-repository-view.vue';
 
 const props = defineProps<{ worktreePath: string }>();
+const emit = defineEmits<{ ready: [worktreePath: string] }>();
 const app = inject(appKey)!;
 const router = useRouter();
 const route = useRoute();
@@ -33,5 +34,6 @@ function openRepository(path: string) {
     :can-go-back="canGoBack"
     @open-repository="openRepository"
     @back="router.back()"
+    @ready="emit('ready', $event)"
   />
 </template>

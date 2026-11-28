@@ -2,7 +2,9 @@
 import { inject } from 'vue';
 import { appKey } from '../../app-context';
 import GitWorktreePanel from './git-worktree-panel.vue';
+import { useRecentEntriesStore } from '../../ui-state/recent-entries-store';
 const app = inject(appKey)!;
+const recents = useRecentEntriesStore();
 defineProps<{ worktreePath: string }>();
 </script>
 <template>
@@ -10,6 +12,7 @@ defineProps<{ worktreePath: string }>();
     <git-worktree-panel
       :key="app.deletionVersion.value"
       :worktree-path="worktreePath"
+      @ready="recents.recordWorktree($event)"
     />
   </main>
 </template>

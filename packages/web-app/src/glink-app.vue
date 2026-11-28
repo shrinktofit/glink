@@ -23,7 +23,10 @@ const review = useReviewStore();
       >
         <header class="app-bar workspace-theme">
           <glink-menu />
-          <span class="muted">{{
+          <span
+            v-if="route.name !== RouteName.starter"
+            class="muted"
+          >{{
             route.name === RouteName.workspace
               ? route.params.name
               : route.name === RouteName.worktree

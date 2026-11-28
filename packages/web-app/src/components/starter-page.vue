@@ -1,201 +1,262 @@
 <script setup lang="ts">
-import { inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
-import type { WorkspaceSummary } from '@glink/protocol/workspace';
+import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router';
+import { VMenu } from 'vuetify/components/VMenu';
+import { VList } from 'vuetify/components/VList';
 import { appKey } from '../app-context';
 import { RouteName } from '../router';
+import {
+  RecentEntryKind,
+  recentEntryKey,
+  useRecentEntriesStore,
+  type RecentEntry,
+} from '../ui-state/recent-entries-store';
+import StarterEntryIcon from './starter-entry-icon.vue';
+
+interface RecentRow {
+  key: string;
+  entry: RecentEntry;
+  name: string;
+  detail: string;
+  to: RouteLocationRaw;
+}
+
 const app = inject(appKey)!;
 const router = useRouter();
-const catalog = app.catalog;
-const dialog = useTemplateRef<HTMLDialogElement>('create-dialog');
-const removal = ref<WorkspaceSummary>();
-const removeDialog = useTemplateRef<HTMLDialogElement>('remove-dialog');
-const name = ref('');
-const paths = ref('');
-const busy = ref(false);
-const error = ref('');
+const recents = useRecentEntriesStore();
+const openDialog = useTemplateRef<HTMLDialogElement>('open-dialog');
+const worktreePath = ref('');
+const openError = ref('');
+const catalogError = ref('');
+const menu = ref<{ key: string; position?: [number, number] }>();
+const controller = new AbortController();
+const rows = computed(() => recents.entries.flatMap((entry): RecentRow[] => {
+  const key = recentEntryKey(entry);
+  if (entry.kind === RecentEntryKind.workspace) {
+    const workspace = app.catalog.value?.workspaces.find((workspace) => workspace.id === entry.id);
+    return workspace
+      ? [{
+        key,
+        entry,
+        name: workspace.name,
+        detail: `${workspace.projectCount} 个项目`,
+        to: { name: RouteName.workspace, params: { name: workspace.name } },
+      }]
+      : [];
+  }
+  return [{
+    key,
+    entry,
+    name: entry.path.split('/').filter(Boolean).at(-1) ?? entry.path,
+    detail: entry.path,
+    to: { name: RouteName.worktree, params: { worktreePath: entry.path } },
+  }];
+}));
 
-const catalogController = new AbortController();
 onMounted(async () => {
   try {
-    await app.refreshCatalog(catalogController.signal);
+    await app.refreshCatalog(controller.signal);
   } catch (cause: unknown) {
-    if (!catalogController.signal.aborted) {
-      error.value = String(cause);
+    if (!controller.signal.aborted) {
+      catalogError.value = String(cause);
     }
   }
 });
-onUnmounted(() => catalogController.abort());
+onUnmounted(() => controller.abort());
 
-async function create() {
-  busy.value = true;
-  error.value = '';
-  try {
-    const workspace = await app.workspaceService.create({
-      name: name.value,
-      worktreePaths: paths.value
-        .split('\n')
-        .map((path) => path.trim())
-        .filter(Boolean),
-    });
-    await app.refreshCatalog();
-    dialog.value!.close();
-    await router.push({ name: RouteName.workspace, params: { name: workspace.name } });
-  } catch (cause: unknown) {
-    error.value = String(cause);
-  } finally {
-    busy.value = false;
+function openWorktree() {
+  const path = worktreePath.value.trim().replaceAll('\\', '/');
+  if (!path.startsWith('/') && !/^[a-z]:\//i.test(path)) {
+    openError.value = '请输入工作树的绝对路径。';
+    return;
+  }
+  openDialog.value!.close();
+  void router.push({ name: RouteName.worktree, params: { worktreePath: path } });
+}
+
+function setMenuOpen(key: string, open: boolean) {
+  if (open) {
+    menu.value = { key };
+  } else if (menu.value?.key === key) {
+    menu.value = undefined;
   }
 }
 
-async function remove() {
-  busy.value = true;
-  error.value = '';
-  try {
-    await app.workspaceService.remove(removal.value!.id);
-    await app.refreshCatalog();
-    removeDialog.value!.close();
-  } catch (cause: unknown) {
-    error.value = String(cause);
-  } finally {
-    busy.value = false;
-  }
+function removeRecent(entry: RecentEntry) {
+  menu.value = undefined;
+  recents.remove(entry);
 }
 </script>
 
 <template>
   <main class="starter">
-    <header>
-      <div>
-        <h1>你的工作，从这里连接。</h1>
-        <p class="muted">
-          把一起工作的仓库，放在同一个工作区。
-        </p>
-      </div>
-      <button
-        class="ws-button primary"
-        @click="
-          error = '';
-          dialog!.showModal();
-        "
+    <h1>开始</h1>
+    <nav
+      class="entry-actions"
+      aria-label="打开"
+    >
+      <router-link
+        class="entry"
+        :to="{ name: RouteName.workspaceStarter }"
       >
-        ＋ 创建工作区
+        <starter-entry-icon :kind="RecentEntryKind.workspace" />
+        <span>工作区</span>
+        <svg
+          class="chevron"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </router-link>
+      <button
+        class="entry"
+        @click="openError = ''; openDialog!.showModal()"
+      >
+        <starter-entry-icon :kind="RecentEntryKind.worktree" />
+        <span>打开工作树…</span>
+        <svg
+          class="chevron"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
       </button>
-    </header>
+    </nav>
     <p
-      v-if="error && !dialog?.open && !removeDialog?.open"
+      v-if="catalogError"
       class="ws-error"
       role="alert"
     >
-      {{ error }}
+      {{ catalogError }}
     </p>
-    <section
-      class="workspace-grid"
-      aria-label="Workspaces"
+    <p
+      v-if="recents.storageError"
+      class="ws-error"
+      role="alert"
     >
-      <article
-        v-for="workspace in catalog?.workspaces"
-        :key="workspace.id"
-        class="workspace-card ws-panel"
+      无法读写最近记录：{{ recents.storageError }}
+    </p>
+    <section aria-labelledby="recent-title">
+      <h2 id="recent-title">
+        最近打开
+      </h2>
+      <div class="recent-list">
+        <article
+          v-for="row in rows"
+          :key="row.key"
+          class="recent-row ws-panel"
+          @contextmenu.prevent="menu = { key: row.key, position: [$event.clientX, $event.clientY] }"
+        >
+          <router-link
+            class="recent-open"
+            :to="row.to"
+            :title="row.detail"
+          >
+            <starter-entry-icon :kind="row.entry.kind" />
+            <span class="item-text">
+              <span class="item-name">{{ row.name }}</span>
+              <span class="item-detail muted">{{ row.detail }}</span>
+            </span>
+            <span class="item-type muted">
+              {{ row.entry.kind === RecentEntryKind.workspace ? '工作区' : '工作树' }}
+            </span>
+          </router-link>
+          <v-menu
+            :model-value="menu?.key === row.key"
+            :target="menu?.key === row.key ? menu.position : undefined"
+            :context-menu="!!menu?.position"
+            location="bottom end"
+            content-class="command-menu-overlay"
+            :transition="false"
+            @update:model-value="setMenuOpen(row.key, $event)"
+          >
+            <template #activator="{ props: activatorProps }">
+              <button
+                v-bind="activatorProps"
+                class="more muted"
+                :aria-label="`${row.name} 的最近记录菜单`"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="5"
+                    cy="12"
+                    r="1.5"
+                  />
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="1.5"
+                  />
+                  <circle
+                    cx="19"
+                    cy="12"
+                    r="1.5"
+                  />
+                </svg>
+              </button>
+            </template>
+            <v-list
+              class="command-menu"
+              role="menu"
+              aria-label="最近记录操作"
+            >
+              <button
+                role="menuitem"
+                @click="removeRecent(row.entry)"
+              >
+                从最近记录移除
+              </button>
+            </v-list>
+          </v-menu>
+        </article>
+      </div>
+      <p
+        v-if="!rows.length"
+        class="ws-empty"
       >
-        <router-link
-          class="workspace-open"
-          :to="{ name: RouteName.workspace, params: { name: workspace.name } }"
-        >
-          <span class="workspace-symbol">◇</span>
-          <h2>{{ workspace.name }}</h2>
-          <p class="muted">
-            {{ workspace.projectCount }} projects
-          </p>
-          <span class="open-arrow">↗</span>
-        </router-link>
-        <button
-          class="remove ws-icon muted"
-          :aria-label="`移除工作区 ${workspace.name}`"
-          @click="
-            removal = workspace;
-            error = '';
-            removeDialog!.showModal();
-          "
-        >
-          ×
-        </button>
-      </article>
+        暂无最近记录
+      </p>
     </section>
-    <div
-      v-if="!catalog?.workspaces.length"
-      class="ws-empty"
-    >
-      还没有工作区。创建一个，连接你的 worktree。
-    </div>
-    <dialog
-      ref="create-dialog"
-      @cancel="!busy || $event.preventDefault()"
-    >
-      <form @submit.prevent="create">
-        <h2>创建工作区</h2>
-        <label class="ws-field">名称<input
-          v-model="name"
-          required
-          autofocus
-          :disabled="busy"
-        ></label><label class="ws-field">Worktree 目录<textarea
-          v-model="paths"
-          rows="5"
-          placeholder="每行一个目录，也可以稍后添加"
-          :disabled="busy"
-        />
+    <dialog ref="open-dialog">
+      <form @submit.prevent="openWorktree">
+        <h2>打开工作树</h2>
+        <label class="ws-field">工作树目录
+          <input
+            v-model="worktreePath"
+            required
+            autofocus
+            autocomplete="off"
+            :spellcheck="false"
+            placeholder="绝对路径"
+            @input="openError = ''"
+          >
         </label>
         <p
-          v-if="error"
+          v-if="openError"
           class="ws-error"
           role="alert"
         >
-          {{ error }}
+          {{ openError }}
         </p>
         <div class="ws-actions">
           <button
             type="button"
             class="ws-button"
-            :disabled="busy"
-            @click="dialog!.close()"
+            @click="openDialog!.close()"
           >
             取消
-          </button><button
-            class="ws-button primary"
-            :disabled="busy || !name.trim()"
-          >
-            {{ busy ? '创建中…' : '创建' }}
           </button>
-        </div>
-      </form>
-    </dialog>
-    <dialog ref="remove-dialog">
-      <form @submit.prevent="remove">
-        <h2>移除 {{ removal?.name }}？</h2>
-        <p class="remove-note muted">
-          仅移除工作区记录，保留所有 worktree。
-        </p>
-        <p
-          v-if="error"
-          class="ws-error"
-          role="alert"
-        >
-          {{ error }}
-        </p>
-        <div class="ws-actions">
           <button
-            type="button"
-            class="ws-button"
-            :disabled="busy"
-            @click="removeDialog!.close()"
+            class="ws-button primary"
+            :disabled="!worktreePath.trim()"
           >
-            取消
-          </button><button
-            class="ws-button"
-            :disabled="busy"
-          >
-            移除
+            打开
           </button>
         </div>
       </form>
@@ -205,72 +266,73 @@ async function remove() {
 
 <style scoped lang="less">
 .starter {
-  width: min(78em, 100%);
-  margin: 5em auto;
-  padding: 0 2em;
+  width: 100%;
+  max-width: 72em;
+  margin: 0 auto;
+  padding: 1.5em 2em;
   overflow: auto;
 }
-header {
-  display: flex;
-  gap: 2em;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 3em;
-}
-h1 {
-  font-size: 2.15em;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  margin-bottom: 0.4em;
-}
-.workspace-grid {
+h1 { font-size: 1.4em; font-weight: 600; margin-bottom: 1.2em; }
+.entry-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(21em, 1fr));
-  gap: 1.2em;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8em;
+  margin-bottom: 2em;
 }
-.workspace-card {
-  position: relative;
-  overflow: hidden;
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.8em 1em;
+  border: 1px solid var(--ws-line);
+  border-radius: 0.6em;
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  text-decoration: none;
+  text-align: left;
+  white-space: nowrap;
 }
-.workspace-open {
-  display: block;
+.entry > span { flex: 1; }
+.entry > :first-child { color: var(--ws-blue); }
+.entry:hover, .recent-open:hover { background: var(--ws-active); }
+.chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--ws-muted);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+section > h2 { font-size: 1em; font-weight: 500; color: var(--ws-muted); margin-bottom: 0.8em; }
+.recent-list { display: flex; flex-direction: column; gap: 0.5em; }
+.recent-row { display: flex; align-items: center; padding-right: 0.6em; }
+.recent-open {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  flex: 1;
+  min-width: 0;
+  min-height: 58px;
+  padding: 0.6em 1em;
+  border-radius: inherit;
   color: inherit;
   text-decoration: none;
-  width: 100%;
-  text-align: left;
-  padding: 1.7em;
-  position: relative;
 }
-.workspace-open:hover { background: var(--ws-active); }
-.workspace-symbol {
-  display: inline-grid;
-  place-items: center;
-  width: 2em;
-  height: 2em;
-  font-size: 1.5em;
-  background: var(--ws-active);
-  color: var(--ws-blue);
-  border-radius: 0.5em;
-  margin-bottom: 1em;
-}
-h2 {
-  font-size: 1.2em;
-  font-weight: 600;
-  margin-bottom: 0.4em;
-}
-.open-arrow {
-  position: absolute;
-  bottom: 1.5em;
-  right: 1.5em;
-  color: var(--ws-blue);
-}
-.remove {
-  position: absolute;
-  top: 0.7em;
-  right: 0.7em;
-  font-size: 1.3em;
-}
-.remove-note {
-  padding: 1.5em 0;
+.recent-open > :first-child { color: var(--ws-muted); }
+.item-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.item-name { font-size: 14px; font-weight: 500; }
+.item-name, .item-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-detail, .item-type { font-size: 12px; }
+.item-type { white-space: nowrap; flex-shrink: 0; }
+.more { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; }
+.more svg { width: 16px; height: 16px; }
+@media (max-width: 600px) {
+  .starter { padding: 1em 0.5em; }
+  .entry, .recent-open { gap: 0.7em; padding-inline: 0.8em; }
+  .chevron { display: none; }
 }
 </style>

@@ -30,13 +30,22 @@ import { provideReviewScope } from '../../review/review-scope';
 import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types';
 
 const props = defineProps<{ repo: GitRepoService; canGoBack: boolean }>();
-const emit = defineEmits<{ openRepository: [path: string]; back: [] }>();
+const emit = defineEmits<{
+  openRepository: [path: string];
+  back: [];
+  ready: [worktreePath: string];
+}>();
 const repo = props.repo;
 provide(gitRepoServiceKey, repo);
 
 const view = ref(GitView.history);
 const sidebarWidth = ref(0.15);
 const overview = ref<RepositoryOverview>();
+watch(overview, (repository) => {
+  if (repository) {
+    emit('ready', repository.rootPath);
+  }
+}, { once: true });
 const status = ref<WorktreeStatus>({ staged: [], unstaged: [], indexFingerprint: 'unavailable' });
 const statusReady = ref(false);
 const loading = ref(true);
