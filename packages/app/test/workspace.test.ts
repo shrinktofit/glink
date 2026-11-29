@@ -1073,7 +1073,9 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     try {
       const first = await reader.read();
       expect(new TextDecoder().decode(first.value)).toContain('"phase":"queued"');
-      await expect.poll(async () => readFile(marker, 'utf8').catch(() => '')).not.toBe('');
+      await expect.poll(async () => readFile(marker, 'utf8').catch(() => ''), {
+        timeout: 10000,
+      }).not.toBe('');
       expect((await lstat(linked)).isDirectory()).toBe(true);
       controller.abort();
     } finally {

@@ -65,6 +65,9 @@ catalogs:
       version: 4.4.0
 
 patchedDependencies:
+  hono@4.13.23:
+    hash: 9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770
+    path: patches/hono@4.13.23.patch
   monaco-editor@0.57.0:
     hash: 0a3994f8a595c749ee86bc8c500daa5db5ed13391738e94a5c7af3f3cc5f76ea
     path: patches/monaco-editor-scroll-anchor.patch
@@ -117,10 +120,10 @@ importers:
         version: link:../protocol
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        version: 2.1.11(hono@4.13.23(patch_hash=9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770))
       hono:
         specifier: ^4.13.23
-        version: 4.13.23
+        version: 4.13.23(patch_hash=9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770)
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -2896,9 +2899,9 @@ snapshots:
 
   '@fontsource-variable/geist@5.3.0': {}
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.11(hono@4.13.23(patch_hash=9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770))':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.23(patch_hash=9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770)
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -3893,7 +3896,7 @@ snapshots:
     dependencies:
       hookified: 1.15.1
 
-  hono@4.13.23: {}
+  hono@4.13.23(patch_hash=9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770): {}
 
   hookable@5.5.3: {}
 

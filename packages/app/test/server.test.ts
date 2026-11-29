@@ -80,6 +80,54 @@ describe('Glink application HTTP server with isolated data and frontend files', 
     expect(post.headers.get('allow')).toBe('GET, HEAD');
   });
 
+  it('deletes a workspace with a bodyless HTTP request', async () => {
+    /// @case A browser removes an empty workspace with DELETE and no request body.
+    /// @expect Delete succeeds and the workspace disappears from the shared catalog.
+    const response = await fetch(new URL('api/workspaces', server!.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Remove fixture', worktreePaths: [] }),
+    });
+    expect(response.status).toBe(200);
+    const workspace = await response.json() as { id: string };
+    const removed = await fetch(new URL(`api/workspaces/${workspace.id}`, server!.url), {
+      method: 'DELETE',
+    });
+    expect(removed.status, await removed.text()).toBe(200);
+    const catalog = await (await fetch(new URL('api/glink/state', server!.url))).json();
+    expect(catalog.workspaces).toEqual([]);
+  });
+
+  it('accepts chunked JSON and rejects oversized streamed requests', async () => {
+    /// @case A client streams JSON without Content-Length, then exceeds the body limit.
+    /// @expect Preserve valid JSON and reject oversized data without changing the catalog.
+    const requests = [
+      {
+        body: new TextEncoder().encode(JSON.stringify({
+          name: '分块工作区',
+          worktreePaths: [],
+        })),
+        status: 200,
+      },
+      {
+        body: new Uint8Array(1024 * 1024 + 1),
+        status: 413,
+      },
+    ];
+    for (const { body, status } of requests) {
+      const input = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: new Blob([body]).stream(),
+        duplex: 'half',
+      };
+      const response = await fetch(new URL('api/workspaces', server!.url), input);
+      expect(response.status, await response.text()).toBe(status);
+    }
+    const catalog = await (await fetch(new URL('api/glink/state', server!.url))).json();
+    expect(catalog.workspaces).toEqual([expect.objectContaining({ name: '分块工作区' })]);
+  });
+
   it('revalidates packaged HTML and leaves asset cache policy unchanged', async () => {
     /// @case A packaged build serves its HTML entry and bundled frontend assets.
     /// @expect HTML routes and 304 responses require validation; asset policy stays unchanged.

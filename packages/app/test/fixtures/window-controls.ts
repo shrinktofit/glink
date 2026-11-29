@@ -14,6 +14,7 @@ registerAppScheme();
 const [directory, preloadPath] = process.argv.slice(2);
 assert(isAbsolute(directory) && directory.startsWith(join(tmpdir(), 'glink-window-controls-')));
 app.setPath('userData', join(directory, 'profile'));
+let phase = 'starting Electron';
 
 async function testWindowControls() {
   // Keep all test-owned windows hidden without changing production window behavior.
@@ -21,6 +22,7 @@ async function testWindowControls() {
     window.on('show', () => window.hide());
   });
   await app.whenReady();
+  phase = 'seeding legacy storage';
   Menu.setApplicationMenu(null);
   const legacy = createServer((_request, response) => response.end('<title>Legacy Glink</title>'));
   const listening = once(legacy, 'listening');
@@ -40,6 +42,7 @@ async function testWindowControls() {
   await new Promise<void>((fulfill, reject) => legacy.close((error) =>
     error ? reject(error) : fulfill()));
   const webRoot = fileURLToPath(new URL('../../../web-app/dist', import.meta.url));
+  phase = 'starting services';
   const application = await App.start({
     glinkHome: join(directory, 'home'),
     glinkVersion: app.getVersion(),
@@ -51,6 +54,7 @@ async function testWindowControls() {
     iconPath: fileURLToPath(new URL('../../assets/icon.png', import.meta.url)),
     preloadPath,
   });
+  phase = 'loading native window';
   await application.showWindow();
   legacyWindow.destroy();
   const window = BrowserWindow.getAllWindows()[0];
@@ -59,9 +63,11 @@ async function testWindowControls() {
   assert.equal(await contents.executeJavaScript(
     'localStorage.getItem(\'glink-fixture-preferences\')',
   ), 'preserved');
+  phase = 'fetching health';
   assert.deepEqual(await contents.executeJavaScript(
     'fetch(\'/api/health\').then(response => response.json())',
   ), { service: 'glink' });
+  phase = 'mounting frontend';
   await contents.executeJavaScript(`new Promise((fulfill, reject) => {
     if (document.querySelector('#root .v-application')) { fulfill(); return; }
     const timer = setTimeout(() => {
@@ -77,6 +83,7 @@ async function testWindowControls() {
     });
     observer.observe(document.body, { childList: true, subtree: true });
   })`);
+  phase = 'creating shared workspace';
   await contents.executeJavaScript(`fetch('/api/workspaces', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -89,6 +96,7 @@ async function testWindowControls() {
     workspaces: Array<{ name: string }>;
   };
   assert(catalog.workspaces.some((workspace) => workspace.name === 'Protocol fixture'));
+  phase = 'reading progress';
   const stream = await contents.executeJavaScript(`fetch('/api/worktree-deletion/preflight', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -113,26 +121,32 @@ async function testWindowControls() {
     devTools: typeof window.glinkWindow?.openDevTools
   })`), { node: 'undefined', process: 'undefined', devTools: 'function' });
 
+  phase = 'opening developer tools';
   let opened = once(contents, 'devtools-opened');
   await contents.executeJavaScript('window.glinkWindow.openDevTools()');
   await opened;
   assert(contents.isDevToolsOpened());
+  phase = 'closing developer tools';
   let closed = once(contents, 'devtools-closed');
   contents.closeDevTools();
   await closed;
 
+  phase = 'reloading';
   await contents.executeJavaScript('window.readingMarker = true');
   const loaded = once(contents, 'did-finish-load');
   await contents.executeJavaScript('setTimeout(() => window.location.reload(), 0)');
   await loaded;
   assert.equal(await contents.executeJavaScript('typeof window.readingMarker'), 'undefined');
+  phase = 'reopening developer tools';
   opened = once(contents, 'devtools-opened');
   await contents.executeJavaScript('window.glinkWindow.openDevTools()');
   await opened;
+  phase = 'closing reloaded developer tools';
   closed = once(contents, 'devtools-closed');
   contents.closeDevTools();
   await closed;
 
+  phase = 'checking untrusted frame';
   await contents.loadURL('data:text/html,<html><title>Unrelated document</title></html>');
   await assert.rejects(contents.executeJavaScript('window.glinkWindow.openDevTools()'),
     /Window commands require the Glink main frame/);
@@ -152,7 +166,7 @@ async function testWindowControls() {
 }
 
 const watchdog = setTimeout(() => {
-  console.error('Native window test timed out.');
+  console.error(`Native window test timed out while ${phase}.`);
   app.exit(1);
 }, 40000);
 

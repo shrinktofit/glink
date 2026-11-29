@@ -1,0 +1,26 @@
+diff --git a/dist/cjs/middleware/body-limit/index.js b/dist/cjs/middleware/body-limit/index.js
+index bed4fda17abe2903975fa8ec25a42113d5e93bbc..a0ed42550b8bd33451dfa03513af8937872dd384 100644
+--- a/dist/cjs/middleware/body-limit/index.js
++++ b/dist/cjs/middleware/body-limit/index.js
+@@ -60,7 +60,7 @@ const bodyLimit = (options) => {
+ 			}
+ 			buffer.set(value, offset);
+ 		}
+-		c.req.raw = new Request(c.req.raw, { body: buffer.subarray(0, size) });
++		c.req.raw = new c.req.raw.constructor(c.req.raw, { body: buffer.subarray(0, size) });
+ 		return next();
+ 	};
+ };
+diff --git a/dist/middleware/body-limit/index.js b/dist/middleware/body-limit/index.js
+index e957357347f9c5dedd3b69b42e1d851cbaa15455..3836bebedcf33933e22fa8b90b6a91c84be4f105 100644
+--- a/dist/middleware/body-limit/index.js
++++ b/dist/middleware/body-limit/index.js
+@@ -59,7 +59,7 @@ const bodyLimit = (options) => {
+ 			}
+ 			buffer.set(value, offset);
+ 		}
+-		c.req.raw = new Request(c.req.raw, { body: buffer.subarray(0, size) });
++		c.req.raw = new c.req.raw.constructor(c.req.raw, { body: buffer.subarray(0, size) });
+ 		return next();
+ 	};
+ };
