@@ -19,6 +19,13 @@ export const commitDiffPath = '/api/git/commit-diff';
 export const commitFilesPath = '/api/git/commit-files';
 export const commitFilePath = '/api/git/commit-file';
 export const repositoryOverviewPath = '/api/git/overview';
+export const gitFetchPath = '/api/git/fetch';
+
+export const gitFetchInputSchema = z.object({
+  remote: z.string().min(1).optional(),
+});
+
+export type GitFetchInput = z.infer<typeof gitFetchInputSchema>;
 
 export interface GitReference {
   name: string;

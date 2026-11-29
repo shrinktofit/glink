@@ -13,6 +13,7 @@ import {
   gitIndexAllPath,
   worktreeStatusPath,
   repositoryOverviewPath,
+  gitFetchPath,
   type RepositoryOverview,
   type CommitGraphResponse,
   type FileDiffResponse,
@@ -42,6 +43,14 @@ import { readJsonEvents } from '../read-json-events.js';
 import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
 
 export class GitService {
+  fetch(repoPath: string, remote?: string) {
+    return this._request<void>(gitFetchPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, remote }),
+    });
+  }
+
   async getPullRequestLinks(repoPath: string, ids: readonly string[], signal?: AbortSignal) {
     const query = new URLSearchParams({ repoPath });
     for (const id of ids) {

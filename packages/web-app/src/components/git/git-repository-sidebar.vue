@@ -2,6 +2,7 @@
 import { computed, inject, ref } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
+import { VProgressCircular } from 'vuetify/components/VProgressCircular';
 import type { GitReference, RepositoryOverview } from '@glink/protocol/git';
 import { appKey } from '../../app-context.js';
 import FileTree from '../file-tree.vue';
@@ -14,6 +15,7 @@ const props = defineProps<{
   repoPath: string;
   changeCount: number;
   busy: boolean;
+  fetching?: boolean;
   error?: string;
   canGoBack: boolean;
 }>();
@@ -21,9 +23,13 @@ const app = inject(appKey)!;
 enum SidebarMenuKind {
   worktree = 'worktree',
   branch = 'branch',
+  remote = 'remote',
+  remotes = 'remotes',
 }
 const context = ref<({ kind: SidebarMenuKind.worktree; path: string }
-  | { kind: SidebarMenuKind.branch; branch: string }) & { x: number; y: number }>();
+  | { kind: SidebarMenuKind.branch; branch: string }
+  | { kind: SidebarMenuKind.remote; remote: string }
+  | { kind: SidebarMenuKind.remotes }) & { x: number; y: number }>();
 const view = defineModel<GitView>({ required: true });
 const emit = defineEmits<{
   refresh: [];
@@ -31,6 +37,7 @@ const emit = defineEmits<{
   selectCommit: [sha: string];
   back: [];
   deleteBranch: [branch: string];
+  fetch: [remote?: string];
 }>();
 const filter = ref('');
 const name = computed(() => props.repoPath.split(/[\\/]/).at(-1));
@@ -79,6 +86,30 @@ function showBranchMenu(event: MouseEvent, branch: GitReference) {
 function selectReference(reference: GitReference) {
   emit('selectCommit', reference.sha);
 }
+
+function showFetchMenu(event: MouseEvent, remote?: string) {
+  context.value = remote === undefined
+    ? { kind: SidebarMenuKind.remotes, x: event.clientX, y: event.clientY }
+    : {
+      kind: SidebarMenuKind.remote,
+      remote,
+      x: event.clientX,
+      y: event.clientY,
+    };
+}
+
+function fetchContext() {
+  if (props.busy || props.fetching) {
+    return;
+  }
+  const target = context.value;
+  if (target?.kind === SidebarMenuKind.remote) {
+    emit('fetch', target.remote);
+  } else if (target?.kind === SidebarMenuKind.remotes && props.overview?.remotes.length) {
+    emit('fetch');
+  }
+  context.value = undefined;
+}
 </script>
 
 <template>
@@ -99,7 +130,7 @@ function selectReference(reference: GitReference) {
       <button
         class="icon-button"
         aria-label="Refresh repository"
-        :disabled="busy"
+        :disabled="busy || fetching"
         @click="emit('refresh')"
       >
         ↻
@@ -183,13 +214,28 @@ function selectReference(reference: GitReference) {
         </file-tree>
       </details>
       <details open>
-        <summary><tree-disclosure />Remotes <small>{{ remotes.length }}</small></summary>
+        <summary
+          :aria-busy="!!fetching"
+          @contextmenu.prevent.stop="showFetchMenu($event)"
+        >
+          <tree-disclosure />Remotes <small>{{ remotes.length }}</small>
+          <v-progress-circular
+            v-if="fetching"
+            indeterminate
+            :size="12"
+            :width="1.5"
+            aria-label="Fetching remotes"
+          />
+        </summary>
         <details
           v-for="remote in remotes"
           :key="remote.name"
           class="remote"
         >
-          <summary :title="remote.fetchUrl">
+          <summary
+            :title="remote.fetchUrl"
+            @contextmenu.prevent.stop="showFetchMenu($event, remote.name)"
+          >
             <tree-disclosure />
             {{ remote.name }}
           </summary>
@@ -271,13 +317,22 @@ function selectReference(reference: GitReference) {
           彻底删除工作树
         </button>
         <git-branch-menu-items
-          v-else
+          v-else-if="context.kind === SidebarMenuKind.branch"
           :branch="context.branch"
           :worktrees="overview?.worktrees ?? []"
           :disabled="busy"
           @open-worktree="emit('openRepository', $event); context = undefined"
           @delete-branch="emit('deleteBranch', $event); context = undefined"
         />
+        <button
+          v-else
+          role="menuitem"
+          :disabled="busy || fetching
+            || (context.kind === SidebarMenuKind.remotes && !overview?.remotes.length)"
+          @click="fetchContext"
+        >
+          {{ context.kind === SidebarMenuKind.remote ? 'Fetch' : 'Fetch All' }}
+        </button>
       </v-list>
     </v-menu>
   </aside>

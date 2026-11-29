@@ -21,6 +21,10 @@ export class GitRepoService {
   readonly repoPath: string;
   readonly gitService: GitService;
 
+  fetch(remote?: string) {
+    return this.gitService.fetch(this.repoPath, remote);
+  }
+
   getPullRequestLinks(ids: readonly string[], signal?: AbortSignal) {
     return this.gitService.getPullRequestLinks(this.repoPath, ids, signal);
   }

@@ -6,11 +6,13 @@ import {
   GitIndexAction,
   gitIndexHunkInputSchema,
   gitIndexSelectionInputSchema,
+  gitFetchInputSchema,
 } from '@glink/protocol/git';
 import { pullRequestIdSchema } from '@glink/protocol/git-hosting';
 import type { GitHostingService } from './git-hosting-service.ts';
 import { checkoutDetached, prepareCheckout } from './checkout.ts';
 import { readCommits } from './read-commits.ts';
+import { fetchRepository } from './fetch.ts';
 import { readRepositoryOverview } from './repository-overview.ts';
 import {
   readCommitDetail,
@@ -86,6 +88,16 @@ export function createGitRouter(hosting: GitHostingService) {
       expected: { head: expected.head, branch: expected.branch },
       backupBranch: body.backupBranch,
     }));
+  });
+
+  router.post('/fetch', async (c) => {
+    const body = await gitInput(c);
+    const input = gitFetchInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid fetch request.' });
+    }
+    await fetchRepository(body.repoPath, input.data);
+    return c.json({});
   });
 
   router.get('/overview', async (c) => {

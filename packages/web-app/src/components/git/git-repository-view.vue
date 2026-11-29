@@ -50,6 +50,7 @@ const status = ref<WorktreeStatus>({ staged: [], unstaged: [], indexFingerprint:
 const statusReady = ref(false);
 const loading = ref(true);
 const busy = ref(false);
+const fetching = ref(false);
 const pendingIndexPaths = ref<readonly string[]>([]);
 const error = ref('');
 const overviewError = ref('');
@@ -185,6 +186,28 @@ async function refresh() {
   }
   loading.value = false;
   historyRefreshKey.value++;
+}
+
+async function fetchRemote(remote?: string) {
+  if (fetching.value || busy.value || loading.value) {
+    return;
+  }
+  fetching.value = true;
+  overviewError.value = '';
+  try {
+    await repo.fetch(remote);
+  } catch (cause: unknown) {
+    if (!lifecycle.signal.aborted) {
+      overviewError.value = String(cause);
+    }
+  } finally {
+    if (!lifecycle.signal.aborted) {
+      metadataController?.abort();
+      await refreshMetadata();
+      historyRefreshKey.value++;
+      fetching.value = false;
+    }
+  }
 }
 
 async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
@@ -373,7 +396,7 @@ function closeCheckout() {
 }
 
 function refreshOnFocus() {
-  if (!busy.value) {
+  if (!busy.value && !fetching.value) {
     void refresh();
   }
 }
@@ -404,6 +427,7 @@ onBeforeUnmount(() => {
         :repo-path="repo.repoPath"
         :change-count="changeCount"
         :busy="busy || loading"
+        :fetching="fetching"
         :error="overviewError"
         :can-go-back="canGoBack"
         @refresh="refresh"
@@ -411,6 +435,7 @@ onBeforeUnmount(() => {
         @back="emit('back')"
         @select-commit="selectCommit"
         @delete-branch="beginBranchDeletion"
+        @fetch="fetchRemote"
       />
     </template>
     <template #second>
