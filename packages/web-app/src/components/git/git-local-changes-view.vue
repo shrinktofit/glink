@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { ref } from 'vue';
 import {
   GitIndexAction,
@@ -14,6 +15,8 @@ import GitFileDiff from './git-file-diff.vue';
 import type { GitIndexTarget } from '../../git/git-index-target.js';
 import type { FileTreeSelectionScope } from '../file-tree-selection.js';
 import type { ReviewSource } from '../../review/review-types.js';
+
+const { t } = useI18n();
 
 defineProps<{
   status: WorktreeStatus;
@@ -47,7 +50,7 @@ const lists = ref(0.55);
   <split-pane
     v-model="columns"
     class="local-changes"
-    aria-label="Local changes layout"
+    :aria-label="t('git.changesLayout')"
   >
     <template #first>
       <split-pane

@@ -3,6 +3,9 @@ import { createPinia } from 'pinia';
 import type { Router } from 'vue-router';
 import type { GlinkCatalog } from '@glink/protocol/workspace';
 import { createVuetify } from 'vuetify';
+import { createVueI18nAdapter } from 'vuetify/locale/adapters/vue-i18n';
+import { useI18n } from 'vue-i18n';
+import { createGlinkI18n } from './i18n.ts';
 import 'vuetify/styles';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist/wght-italic.css';
@@ -63,7 +66,12 @@ export class App {
     this._recentEntries = useRecentEntriesStore(pinia);
     this._commitFilter.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
     this._recentEntries.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
-    this.vueApp.use(createVuetify({ theme: { defaultTheme: 'light' } }));
+    const i18n = createGlinkI18n();
+    this.vueApp.use(i18n);
+    this.vueApp.use(createVuetify({
+      theme: { defaultTheme: 'light' },
+      locale: { adapter: createVueI18nAdapter({ i18n, useI18n }) },
+    }));
     this.vueApp.use(this.router);
     this.vueApp.provide(gitRepoServiceKey, this.gitRepoService);
     this.vueApp.provide(appKey, this);

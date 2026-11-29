@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, ref } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
@@ -9,6 +10,8 @@ import FileTree from '../file-tree.vue';
 import TreeDisclosure from '../tree-disclosure.vue';
 import { GitView } from './git-navigation.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   overview?: RepositoryOverview;
@@ -115,13 +118,13 @@ function fetchContext() {
 <template>
   <aside
     class="repository-sidebar"
-    aria-label="Repository navigation"
+    :aria-label="t('git.navigation')"
   >
     <header>
       <button
         v-if="canGoBack"
         class="icon-button"
-        aria-label="Back to previous repository"
+        :aria-label="t('git.backToRepository')"
         @click="emit('back')"
       >
         ‹
@@ -129,7 +132,7 @@ function fetchContext() {
       <strong :title="repoPath">{{ name }}</strong>
       <button
         class="icon-button"
-        aria-label="Refresh repository"
+        :aria-label="t('git.refreshRepository')"
         :disabled="busy || fetching"
         @click="emit('refresh')"
       >
@@ -141,21 +144,22 @@ function fetchContext() {
         :class="{ active: view === GitView.localChanges }"
         @click="view = GitView.localChanges"
       >
-        <span aria-hidden="true">▤</span> Local Changes <small>{{ changeCount }}</small>
+        <span aria-hidden="true">▤</span> {{ t('git.localChanges') }}
+        <small>{{ changeCount }}</small>
       </button>
       <button
         :class="{ active: view === GitView.history }"
         @click="view = GitView.history"
       >
-        <span aria-hidden="true">☷</span> All Commits
+        <span aria-hidden="true">☷</span> {{ t('git.allCommits') }}
       </button>
     </nav>
     <input
       v-model="filter"
       class="filter"
       type="search"
-      placeholder="Filter"
-      aria-label="Filter repository navigation"
+      :placeholder="t('git.filter')"
+      :aria-label="t('git.filterNavigation')"
     >
     <p
       v-if="error"
@@ -166,7 +170,9 @@ function fetchContext() {
     </p>
     <div class="sections">
       <details open>
-        <summary><tree-disclosure />Worktrees <small>{{ worktrees.length }}</small></summary>
+        <summary>
+          <tree-disclosure />{{ t('git.worktrees') }} <small>{{ worktrees.length }}</small>
+        </summary>
         <button
           v-for="worktree in worktrees"
           :key="worktree.path"
@@ -187,21 +193,23 @@ function fetchContext() {
           </span>
           <span
             v-if="worktree.current"
-            aria-label="Current worktree"
+            :aria-label="t('git.currentWorktree')"
           >✓</span>
           <span
             v-else-if="worktree.locked"
-            title="Locked"
+            :title="t('git.locked')"
           >⌑</span>
         </button>
       </details>
       <details open>
-        <summary><tree-disclosure />Branches <small>{{ branches.length }}</small></summary>
+        <summary>
+          <tree-disclosure />{{ t('git.branches') }} <small>{{ branches.length }}</small>
+        </summary>
         <file-tree
           :items="branches"
           :compact-folders="false"
           :multiple="false"
-          aria-label="Branches"
+          :aria-label="t('git.branches')"
           @select="selectReference"
           @contextmenu="showBranchMenu"
         >
@@ -218,13 +226,13 @@ function fetchContext() {
           :aria-busy="!!fetching"
           @contextmenu.prevent.stop="showFetchMenu($event)"
         >
-          <tree-disclosure />Remotes <small>{{ remotes.length }}</small>
+          <tree-disclosure />{{ t('git.remotes') }} <small>{{ remotes.length }}</small>
           <v-progress-circular
             v-if="fetching"
             indeterminate
             :size="12"
             :width="1.5"
-            aria-label="Fetching remotes"
+            :aria-label="t('git.fetching')"
           />
         </summary>
         <details
@@ -243,7 +251,7 @@ function fetchContext() {
             :items="remote.items"
             :compact-folders="false"
             :multiple="false"
-            :aria-label="`${remote.name} branches`"
+            :aria-label="t('git.remoteBranches', { name: remote.name })"
             @select="selectReference"
           >
             <template #prefix>
@@ -253,12 +261,14 @@ function fetchContext() {
         </details>
       </details>
       <details>
-        <summary><tree-disclosure />Tags <small>{{ tags.length }}</small></summary>
+        <summary>
+          <tree-disclosure />{{ t('git.tags') }} <small>{{ tags.length }}</small>
+        </summary>
         <file-tree
           :items="tags"
           :compact-folders="false"
           :multiple="false"
-          aria-label="Tags"
+          :aria-label="t('git.tags')"
           @select="selectReference"
         >
           <template #prefix>
@@ -267,7 +277,9 @@ function fetchContext() {
         </file-tree>
       </details>
       <details open>
-        <summary><tree-disclosure />Stashes <small>{{ stashes.length }}</small></summary>
+        <summary>
+          <tree-disclosure />{{ t('git.stashes') }} <small>{{ stashes.length }}</small>
+        </summary>
         <button
           v-for="stash in stashes"
           :key="stash.name"
@@ -279,7 +291,9 @@ function fetchContext() {
         </button>
       </details>
       <details>
-        <summary><tree-disclosure />Submodules <small>{{ submodules.length }}</small></summary>
+        <summary>
+          <tree-disclosure />{{ t('git.submodules') }} <small>{{ submodules.length }}</small>
+        </summary>
         <button
           v-for="submodule in submodules"
           :key="submodule.path"
@@ -305,7 +319,7 @@ function fetchContext() {
       <v-list
         class="command-menu"
         role="menu"
-        aria-label="仓库导航操作"
+        :aria-label="t('git.navigationActions')"
       >
         <button
           v-if="context.kind === SidebarMenuKind.worktree"
@@ -314,7 +328,7 @@ function fetchContext() {
           :disabled="busy"
           @click="app.deleteWorktreePath.value = context.path; context = undefined"
         >
-          彻底删除工作树
+          {{ t('worktreeDeletion.title') }}
         </button>
         <git-branch-menu-items
           v-else-if="context.kind === SidebarMenuKind.branch"
@@ -331,7 +345,7 @@ function fetchContext() {
             || (context.kind === SidebarMenuKind.remotes && !overview?.remotes.length)"
           @click="fetchContext"
         >
-          {{ context.kind === SidebarMenuKind.remote ? 'Fetch' : 'Fetch All' }}
+          {{ context.kind === SidebarMenuKind.remote ? t('git.fetch') : t('git.fetchAll') }}
         </button>
       </v-list>
     </v-menu>

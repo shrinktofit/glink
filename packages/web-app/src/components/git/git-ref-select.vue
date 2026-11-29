@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import { GitRevisionKind, type GitReferenceOption, type GitRevision } from '@glink/protocol/git';
 import GitRefPicker from './git-ref-picker.vue';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   references: readonly GitReferenceOption[];
@@ -10,11 +13,11 @@ const props = defineProps<{
   optional?: boolean;
 }>();
 const selection = defineModel<GitRevision>({ required: true });
-const choices = [
-  { kind: GitRevisionKind.branch, label: '分支' },
-  { kind: GitRevisionKind.tag, label: '标签' },
-  { kind: GitRevisionKind.commit, label: '提交' },
-];
+const choices = computed(() => [
+  { kind: GitRevisionKind.branch, label: t('git.branch') },
+  { kind: GitRevisionKind.tag, label: t('git.tag') },
+  { kind: GitRevisionKind.commit, label: t('git.commit') },
+]);
 const kind = computed({
   get: () => selection.value.kind,
   set: (kind: GitRevisionKind) => {
@@ -45,7 +48,7 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
       <select
         v-model="kind"
         class="ref-kind"
-        :aria-label="`${label}类型`"
+        :aria-label="t('git.revisionType', { label })"
         :disabled="disabled"
       >
         <option
@@ -71,8 +74,8 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
         :required="!optional"
         :aria-invalid="invalid"
         pattern="[a-fA-F0-9]{4,64}"
-        title="请输入 4–64 位十六进制 commit hash"
-        placeholder="Commit hash"
+        :title="t('git.invalidCommitHash')"
+        :placeholder="t('git.commitHash')"
         autocomplete="off"
         spellcheck="false"
       >
@@ -88,7 +91,7 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
       class="validation-error"
       role="alert"
     >
-      请输入 4–64 位十六进制 commit hash
+      {{ t('git.invalidCommitHash') }}
     </p>
   </div>
 </template>

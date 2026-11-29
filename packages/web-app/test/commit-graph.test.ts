@@ -120,7 +120,7 @@ describe('HEAD position and complete ancestor history', () => {
     await row('A').trigger('click');
     await wrapper.setProps({ head: hashes.M, branch: undefined });
     expect(row('M').attributes('aria-current')).toBe('true');
-    expect(row('M').get('.head-marker').attributes('title')).toContain('分离');
+    expect(row('M').get('.head-marker').attributes('title')).toContain('detached');
     expect(row('A').attributes('aria-selected')).toBe('true');
     expect(row('N').classes()).toContain('unreachable');
     expect(row('N').attributes('aria-current')).toBeUndefined();
@@ -146,7 +146,7 @@ describe('Copy commit SHA from its context menu', () => {
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     await wrapper.get('tr').trigger('contextmenu');
     const copy = wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '复制 Commit SHA')!;
+      .find((item) => item.text() === 'Copy commit SHA')!;
     expect(copy).toBeDefined();
     await copy.trigger('click');
     await flushPromises();
@@ -180,7 +180,7 @@ describe('Copy commit SHA from its context menu', () => {
     }));
     await row('V').trigger('contextmenu');
     const copy = wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '复制 Commit SHA')!;
+      .find((item) => item.text() === 'Copy commit SHA')!;
     expect(copy).toBeDefined();
     await copy.trigger('click');
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
@@ -202,7 +202,7 @@ describe('Copy commit SHA from its context menu', () => {
     try {
       await row('V').trigger('contextmenu');
       const copy = wrapper.findAll('[role="menuitem"]')
-        .find((item) => item.text() === '复制 Commit SHA')!;
+        .find((item) => item.text() === 'Copy commit SHA')!;
       expect(copy).toBeDefined();
       await copy.trigger('click');
       await flushPromises();
@@ -257,12 +257,12 @@ describe('Branch actions grouped by the right-clicked commit', () => {
     expect(branches.map((item) => item.text())).toEqual(['feature/a', 'feature/b']);
     await branches[1].trigger('click');
     await flushPromises();
-    const submenu = wrapper.get('[role="menu"][aria-label="分支 feature/b 操作"]');
+    const submenu = wrapper.get('[role="menu"][aria-label="Actions for branch feature/b"]');
     await submenu.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '删除分支…')!.trigger('click');
+      .find((item) => item.text() === 'Delete branch…')!.trigger('click');
     expect(wrapper.emitted('deleteBranch')).toEqual([['feature/b']]);
     expect(wrapper.emitted('checkout')).toBeUndefined();
-    expect(wrapper.find('[aria-label="提交操作"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Commit actions"]').exists()).toBe(false);
   });
 
   it('keeps branch actions disabled while the repository is busy', async () => {

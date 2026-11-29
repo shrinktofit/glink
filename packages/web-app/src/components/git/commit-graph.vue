@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
 import { commitGraphLimit, type GitCommit, type GitWorktree } from '@glink/protocol/git';
 import type { GitReferenceLabel } from './git-navigation.js';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import GitCommitContextMenu from './git-commit-context-menu.vue';
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   maxCommits?: number;
@@ -235,7 +238,7 @@ const graph = computed(() => {
   <section
     class="commit-graph"
     :aria-busy="loading"
-    aria-label="Commit history"
+    :aria-label="t('git.commitHistory')"
     :style="{ '--row-height': `${rowHeight}em` }"
   >
     <p
@@ -243,7 +246,7 @@ const graph = computed(() => {
       class="status"
       role="status"
     >
-      Loading…
+      {{ t('common.loading') }}
     </p>
     <p
       v-else-if="errorMessage"
@@ -256,13 +259,13 @@ const graph = computed(() => {
       v-else-if="!commits.length"
       class="status"
     >
-      No commits
+      {{ t('git.noCommits') }}
     </p>
     <div
       v-else
       class="history"
     >
-      <table aria-label="Commits">
+      <table :aria-label="t('git.commits')">
         <tbody>
           <tr
             v-for="row in graph.rows"
@@ -310,7 +313,7 @@ const graph = computed(() => {
               <span
                 v-if="head === row.commit.sha"
                 class="reference head-marker"
-                :title="branch ? `当前检出分支：${branch}` : '当前处于分离 HEAD 状态'"
+                :title="branch ? t('git.checkedOutBranch', { branch }) : t('git.detachedState')"
               >HEAD</span>
               <span
                 v-for="reference in referencesBySha.get(row.commit.sha)"

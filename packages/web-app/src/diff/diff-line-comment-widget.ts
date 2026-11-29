@@ -2,9 +2,14 @@ import { editor, Range, type IDisposable } from 'monaco-editor/editor';
 
 /** A line-level comment action in the space between the line numbers and code. */
 export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable {
-  constructor(codeEditor: editor.IStandaloneCodeEditor, comment: (range: Range) => void) {
+  constructor(
+    codeEditor: editor.IStandaloneCodeEditor,
+    comment: (range: Range) => void,
+    lineLabel: (line: number) => string,
+  ) {
     this._editor = codeEditor;
     this._comment = comment;
+    this._lineLabel = lineLabel;
     this._host = codeEditor.getDomNode()!;
     this._selection = codeEditor.createDecorationsCollection();
     this._decorationsWidth = codeEditor.getOption(editor.EditorOption.lineDecorationsWidth);
@@ -21,7 +26,6 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
     path.setAttribute('stroke-linecap', 'round');
     icon.append(path);
     this._button.append(icon);
-    this._button.title = '添加行评论';
     this._button.hidden = true;
     this._button.addEventListener('click', (event) => {
       // Pointer gestures finish on pointerup; retain keyboard and assistive activation.
@@ -105,6 +109,11 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
     return this._selection.length > 0;
   }
 
+  setTitle(title: string) {
+    this._button.title = title;
+    this._editor.layoutOverlayWidget(this);
+  }
+
   setEnabled(enabled: boolean, commentOnLineNumbers = true) {
     this._enabled = enabled;
     this._commentOnLineNumbers = commentOnLineNumbers;
@@ -140,7 +149,7 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
     this._button.hidden = false;
     this._button.style.width = `${position.height}px`;
     this._button.style.height = `${position.height}px`;
-    this._button.setAttribute('aria-label', `为第 ${this._line} 行添加评论`);
+    this._button.setAttribute('aria-label', this._lineLabel(this._line!));
     return {
       preference: {
         top: position.top,
@@ -159,6 +168,7 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
 
   private readonly _editor: editor.IStandaloneCodeEditor;
   private readonly _comment: (range: Range) => void;
+  private readonly _lineLabel: (line: number) => string;
   private readonly _host: HTMLElement;
   private readonly _selection: editor.IEditorDecorationsCollection;
   private readonly _decorationsWidth: number;

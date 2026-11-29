@@ -9,15 +9,16 @@
     "test": "vue-tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
-    "@glink/utils": "workspace:*",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@glink/protocol": "workspace:*",
+    "@glink/utils": "workspace:*",
     "@vueuse/core": "catalog:",
     "diff": "catalog:",
     "monaco-editor": "catalog:",
     "pinia": "catalog:",
     "vue": "catalog:",
+    "vue-i18n": "^11.4.24",
     "vue-router": "catalog:",
     "vuetify": "catalog:",
     "zod": "catalog:"

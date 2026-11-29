@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { editor } from 'monaco-editor/editor';
 import '../monaco-setup.js';
+
+const { t } = useI18n();
 const props = defineProps<{ content: string }>();
 const container = useTemplateRef<HTMLDivElement>('container');
 let codeEditor: editor.IStandaloneCodeEditor | undefined;
@@ -33,7 +36,7 @@ onBeforeUnmount(() => {
   <div
     ref="container"
     class="code-view"
-    aria-label="File content"
+    :aria-label="t('git.fileContent')"
   />
 </template>
 <style scoped lang="less">

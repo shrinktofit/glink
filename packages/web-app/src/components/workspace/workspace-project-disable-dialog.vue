@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { useTemplateRef, watch } from 'vue';
 import type { ProjectDisableConfirmation } from '@glink/protocol/workspace';
+
+const { t } = useI18n();
 
 defineProps<{
   projectName: string;
@@ -21,7 +24,7 @@ watch(dialog, (value) => value?.showModal());
   >
     <form @submit.prevent="emit('confirm')">
       <h2 id="project-disable-title">
-        停用 {{ projectName }}？
+        {{ t('workspace.disableTitle', { name: projectName }) }}
       </h2>
       <ul class="reasons">
         <li
@@ -32,7 +35,7 @@ watch(dialog, (value) => value?.showModal());
         </li>
       </ul>
       <p class="muted">
-        停用后，该 Project 将从工作区提交过滤中隐藏。
+        {{ t('workspace.disableHint') }}
       </p>
       <p
         v-if="error"
@@ -48,13 +51,13 @@ watch(dialog, (value) => value?.showModal());
           :disabled="busy"
           @click="emit('cancel')"
         >
-          取消
+          {{ t('common.cancel') }}
         </button>
         <button
           class="ws-button primary"
           :disabled="busy"
         >
-          {{ busy ? '正在停用…' : '仍然停用' }}
+          {{ busy ? t('workspace.disabling') : t('workspace.disableAnyway') }}
         </button>
       </div>
     </form>

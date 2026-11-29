@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { GitRevisionKind, type GitReferenceOption } from '@glink/protocol/git';
 import {
@@ -11,6 +12,8 @@ import {
 import type { WorkspaceService } from '../../workspace/workspace-service.js';
 import GitRefSelect from '../git/git-ref-select.vue';
 import WorkspaceBaselineEditor from './workspace-baseline-editor.vue';
+
+const { t } = useI18n();
 const props = defineProps<{
   workspace: WorkspaceDocument;
   project: WorkspaceProject;
@@ -99,21 +102,21 @@ async function save() {
     @cancel="busy ? $event.preventDefault() : emit('close')"
   >
     <form @submit.prevent="save">
-      <h2>编辑 Project</h2>
+      <h2>{{ t('workspace.editProject') }}</h2>
       <p class="path muted">
         {{ project.worktreePath }}
       </p>
-      <label class="ws-field">名称<input
+      <label class="ws-field">{{ t('common.name') }}<input
         v-model="name"
         required
         :disabled="busy"
       ></label>
       <div class="ws-field">
-        <span>关联</span>
+        <span>{{ t('workspace.binding') }}</span>
         <git-ref-select
           v-model="binding"
           :references="references"
-          label="关联"
+          :label="t('workspace.binding')"
           :disabled="busy || loadingReferences"
         >
           <template
@@ -121,7 +124,7 @@ async function save() {
             #actions
           >
             <v-tooltip
-              text="关联的引用不存在或未指向提交。"
+              :text="t('workspace.invalidBinding')"
               :attach="dialog ?? true"
               location="top"
             >
@@ -131,7 +134,7 @@ async function save() {
                   class="association-warning"
                   tabindex="0"
                   role="img"
-                  aria-label="关联引用不可用"
+                  :aria-label="t('workspace.bindingUnavailable')"
                 >
                   <svg
                     viewBox="0 0 20 20"
@@ -158,7 +161,7 @@ async function save() {
         </git-ref-select>
       </div>
       <div class="ws-field">
-        <span>基线</span>
+        <span>{{ t('workspace.baseline') }}</span>
         <workspace-baseline-editor
           v-model="baseline"
           :references="references"
@@ -172,16 +175,16 @@ async function save() {
         v-model="settled"
         type="checkbox"
         :disabled="busy"
-      >Settled</label>
+      >{{ t('workspace.settled') }}</label>
       <fieldset :disabled="busy">
-        <legend>依赖</legend>
+        <legend>{{ t('workspace.dependencies') }}</legend>
         <label
           v-for="other in workspace.projects.filter((item) => item.id !== project.id)"
           :key="other.id"
           class="ws-check"
         >
           <v-tooltip
-            text="Git 子模块自动建立的依赖。"
+            :text="t('workspace.submoduleDependency')"
             :disabled="!locked.has(other.id)"
             :attach="dialog ?? true"
             location="top"
@@ -218,12 +221,12 @@ async function save() {
           :disabled="busy"
           @click="emit('close')"
         >
-          取消
+          {{ t('common.cancel') }}
         </button><button
           class="ws-button primary"
           :disabled="busy || loadingReferences || !binding.revision.trim() || !baselineValid"
         >
-          保存
+          {{ t('common.save') }}
         </button>
       </div>
     </form>

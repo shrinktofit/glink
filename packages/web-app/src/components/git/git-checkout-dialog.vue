@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import {
   GitCheckoutIssue,
@@ -8,6 +9,8 @@ import {
 } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import { GitCheckoutError } from '../../git/git-checkout-error.js';
+
+const { t } = useI18n();
 
 // The caller supplies the checkout action; protection and backup UI are shared by all targets.
 const props = defineProps<{
@@ -92,7 +95,7 @@ async function confirmCheckout() {
       }
       error.value = message;
     } else {
-      error.value = `检出请求未完成，结果可能未知。请重新检查工作树状态。\n${message}`;
+      error.value = t('checkout.unknownResult', { error: message });
     }
     plan.value = undefined;
   } finally {
@@ -128,19 +131,20 @@ onUnmounted(() => {
     <div class="content">
       <header class="heading">
         <h2 id="checkout-title">
-          {{ error ? '无法检出提交' : plan?.backupBranch ? '创建备份分支' : '检出提交' }}
+          {{ error ? t('checkout.failed')
+            : plan?.backupBranch ? t('checkout.backupTitle') : t('checkout.title') }}
         </h2>
         <div
           class="revisions"
           :aria-label="plan?.current.head
-            ? `从当前提交 ${plan.current.head} 检出到目标提交 ${target}`
-            : `目标提交 ${target}`"
+            ? t('checkout.fromTo', { head: plan.current.head, target })
+            : t('checkout.targetCommit', { target })"
         >
           <template v-if="plan?.current.head">
             <code>{{ plan.current.head.slice(0, 8) }}</code>
             <span aria-hidden="true">→</span>
           </template>
-          <span v-else>目标</span>
+          <span v-else>{{ t('checkout.target') }}</span>
           <code>{{ target.slice(0, 8) }}</code>
         </div>
       </header>
@@ -149,7 +153,7 @@ onUnmounted(() => {
         class="status"
         role="status"
       >
-        {{ working ? '正在检出，请稍候…' : '正在检查检出条件…' }}
+        {{ working ? t('checkout.working') : t('checkout.checking') }}
       </p>
       <form
         v-else-if="plan?.backupBranch"
@@ -161,10 +165,10 @@ onUnmounted(() => {
             class="warning-icon"
             aria-hidden="true"
           >⚠︎</span>
-          <span>当前提交可能丢失，请先创建备份分支。</span>
+          <span>{{ t('checkout.backupWarning') }}</span>
         </p>
         <div class="branch-field">
-          <label for="checkout-backup-branch">备份分支名</label>
+          <label for="checkout-backup-branch">{{ t('checkout.backupName') }}</label>
           <input
             id="checkout-backup-branch"
             v-model="branchName"
@@ -188,7 +192,15 @@ onUnmounted(() => {
         v-if="backupCreated"
         class="backup-created"
       >
-        已创建备份分支 <code>{{ backupCreated }}</code>，备份会保留。
+        <i18n-t
+          keypath="checkout.backupPreserved"
+          tag="span"
+          scope="global"
+        >
+          <template #branch>
+            <code>{{ backupCreated }}</code>
+          </template>
+        </i18n-t>
       </p>
       <p
         v-if="error"
@@ -203,14 +215,14 @@ onUnmounted(() => {
         :disabled="working"
         @click="emit('close')"
       >
-        {{ error ? '关闭' : '取消' }}
+        {{ error ? t('common.close') : t('common.cancel') }}
       </button>
       <button
         v-if="error"
         :disabled="loading || working"
         @click="prepare"
       >
-        重新检查并继续
+        {{ t('checkout.continue') }}
       </button>
       <button
         v-else-if="plan?.backupBranch && !loading"
@@ -219,7 +231,7 @@ onUnmounted(() => {
         class="primary"
         :disabled="working || !branchName.trim()"
       >
-        备份并检出
+        {{ t('checkout.backupAndCheckout') }}
       </button>
     </footer>
   </dialog>

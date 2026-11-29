@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, provide, ref, watch } from 'vue';
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
@@ -14,6 +15,8 @@ import type {
 } from '../../workspace/workspace-index-target.js';
 import { workspaceChangeGroups } from '../../workspace/workspace-change-groups.js';
 import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection.js';
+
+const { t } = useI18n();
 const props = defineProps<{
   workspace: WorkspaceDocument;
   projectIds: readonly string[];
@@ -128,10 +131,10 @@ function pendingPaths(projectId: string) {
 <template>
   <section
     class="change-list ws-shared"
-    :aria-label="staged ? 'Workspace staged' : 'Workspace unstaged'"
+    :aria-label="staged ? t('workspace.staged') : t('workspace.unstaged')"
   >
     <header>
-      {{ staged ? 'Staged' : 'Unstaged' }} <small class="muted">{{ count }}</small>
+      {{ staged ? t('git.staged') : t('git.unstaged') }} <small class="muted">{{ count }}</small>
     </header>
     <div class="groups">
       <section
@@ -203,8 +206,10 @@ function pendingPaths(projectId: string) {
               <button
                 class="ws-icon"
                 :disabled="busy || loading || (!staged && !!item.stageBlockedReason)"
-                :title="staged ? 'Unstage' : item.stageBlockedReason ?? 'Stage'"
-                :aria-label="`${staged ? 'Unstage' : 'Stage'} ${group.project.name}: ${item.path}`"
+                :title="staged ? t('git.unstage') : item.stageBlockedReason ?? t('git.stage')"
+                :aria-label="t(staged ? 'git.unstagePath' : 'git.stagePath', {
+                  path: `${group.project.name}: ${item.path}`,
+                })"
                 @click.stop="changeIndex(group.project.id, item)"
               >
                 {{ staged ? '−' : '+' }}
@@ -217,7 +222,7 @@ function pendingPaths(projectId: string) {
         v-if="!groups.length"
         class="ws-empty"
       >
-        {{ staged ? 'No staged changes' : 'No unstaged changes' }}
+        {{ staged ? t('git.noStaged') : t('git.noUnstaged') }}
       </p>
     </div>
     <v-menu
@@ -233,7 +238,7 @@ function pendingPaths(projectId: string) {
         class="command-menu"
         density="compact"
         role="menu"
-        aria-label="项目修改操作"
+        :aria-label="t('workspace.changeActions')"
       >
         <v-list-item
           role="menuitem"
@@ -242,7 +247,7 @@ function pendingPaths(projectId: string) {
           :ripple="false"
           @click="changeAll"
         >
-          {{ staged ? '取消所有暂存' : '暂存所有' }}
+          {{ staged ? t('git.unstageAll') : t('git.stageAll') }}
         </v-list-item>
       </v-list>
     </v-menu>

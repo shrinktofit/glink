@@ -133,7 +133,7 @@ describe('Workspace state after worktree deletion', () => {
     wrapper.findAllComponents(WorkspaceChangeList)[0].vm.$emit('select', 'beta', change);
     await flushPromises();
     await wrapper.get('input[aria-label="Workspace commit message"]').setValue('Draft message');
-    await wrapper.get('[aria-label="展开关系图"]').trigger('click');
+    await wrapper.get('[aria-label="Expand project graph"]').trigger('click');
     await wrapper.get('.workspace-content > [role="separator"]')
       .trigger('keydown', { key: 'ArrowRight' });
     const page = wrapper.getComponent(WorkspacePage).element;
@@ -236,7 +236,7 @@ describe('Workspace state after worktree deletion', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('Workspace refresh unavailable.');
     expect(wrapper.get<HTMLInputElement>('input[aria-label="Workspace commit message"]')
       .element.value).toBe('Unsaved');
-    expect(wrapper.get('[aria-label="刷新工作区"]').isVisible()).toBe(true);
+    expect(wrapper.get('[aria-label="Refresh workspace"]').isVisible()).toBe(true);
   });
 
   it('keeps surviving multi-selected projects and their open diff', async () => {

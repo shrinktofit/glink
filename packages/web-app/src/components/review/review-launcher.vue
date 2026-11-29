@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { useReviewStore } from '../../review/review-store.js';
+
+const { t } = useI18n();
 const review = useReviewStore();
 </script>
 
@@ -7,7 +10,7 @@ const review = useReviewStore();
   <button
     v-if="review.activeScope"
     class="review-launcher"
-    aria-label="评论草稿"
+    :aria-label="t('review.drafts')"
     :aria-expanded="review.panelOpen"
     :class="{ active: review.panelOpen }"
     @click="review.panelOpen = !review.panelOpen"
@@ -29,7 +32,7 @@ const review = useReviewStore();
         stroke-width="1.2"
       />
     </svg>
-    评论草稿 <span class="count">{{ review.count }}</span>
+    {{ t('review.drafts') }} <span class="count">{{ review.count }}</span>
   </button>
 </template>
 

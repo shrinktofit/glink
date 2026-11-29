@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { useTemplateRef } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
 import type { GitWorktree } from '@glink/protocol/git';
 import { copyText } from '../../copy-text.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   x: number;
@@ -47,21 +50,21 @@ async function copySha() {
       ref="menu"
       class="commit-menu command-menu"
       role="menu"
-      aria-label="提交操作"
+      :aria-label="t('git.commitActions')"
     >
       <button
         role="menuitem"
         :disabled="checkoutDisabled"
         @click="!checkoutDisabled && emit('checkout')"
       >
-        检出此提交（分离HEAD）
+        {{ t('git.checkoutDetached') }}
       </button>
       <hr role="separator">
       <button
         role="menuitem"
         @click="copySha"
       >
-        复制 Commit SHA
+        {{ t('git.copySha') }}
       </button>
       <template v-if="branches.length">
         <hr role="separator">
@@ -69,7 +72,7 @@ async function copySha() {
           class="menu-heading"
           role="presentation"
         >
-          分支
+          {{ t('git.branch') }}
         </div>
         <v-menu
           v-for="branch in branches"
@@ -88,7 +91,7 @@ async function copySha() {
               v-bind="activatorProps"
               class="branch-action"
               role="menuitem"
-              :aria-label="`分支 ${branch}`"
+              :aria-label="t('git.branchLabel', { branch })"
               :disabled="branchActionsDisabled"
             >
               <span>{{ branch }}</span>
@@ -108,7 +111,7 @@ async function copySha() {
           <v-list
             class="command-menu"
             role="menu"
-            :aria-label="`分支 ${branch} 操作`"
+            :aria-label="t('git.branchActions', { branch })"
           >
             <git-branch-menu-items
               :branch="branch"

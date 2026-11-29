@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import { VTooltip } from 'vuetify/components/VTooltip';
 import type { GitWorktree } from '@glink/protocol/git';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   branch: string;
@@ -34,7 +37,7 @@ const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
           :disabled="disabled"
           @click="!disabled && checkoutWorktree && emit('openWorktree', checkoutWorktree.path)"
         >
-          打开检出工作树
+          {{ t('git.openCheckedOutWorktree') }}
         </button>
       </span>
     </template>
@@ -48,7 +51,7 @@ const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
     :disabled="disabled"
     @click="!disabled && emit('deleteBranch', branch)"
   >
-    删除分支…
+    {{ t('git.deleteBranch') }}
   </button>
 </template>
 

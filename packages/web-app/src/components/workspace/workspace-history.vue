@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import type { WorkspaceCommit, WorkspaceDocument } from '@glink/protocol/workspace';
+
+const { t } = useI18n();
 const props = defineProps<{
   workspace: WorkspaceDocument;
   commits: WorkspaceCommit[];
@@ -40,7 +43,7 @@ const links = computed(() =>
 <template>
   <div
     class="history-log"
-    aria-label="Workspace commits"
+    :aria-label="t('workspace.commits')"
     :aria-busy="loading"
   >
     <div
@@ -98,7 +101,7 @@ const links = computed(() =>
       v-else
       class="ws-empty"
     >
-      {{ loading ? '正在读取提交…' : '基线与 HEAD 之间没有提交' }}
+      {{ loading ? t('workspace.loadingCommits') : t('workspace.noCommits') }}
     </p>
   </div>
 </template>

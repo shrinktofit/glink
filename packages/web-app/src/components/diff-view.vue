@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, onWatcherCleanup, useTemplateRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { computed, onBeforeUnmount, onMounted, onWatcherCleanup, useTemplateRef, watch } from 'vue';
 import { diffLines } from 'diff';
 import { editor, KeyCode, KeyMod, Range, type IDisposable } from 'monaco-editor/editor';
 import 'monaco-editor/features/diffEditor/register';
 import '../monaco-setup.js';
 import { DiffLineCommentWidget } from '../diff/diff-line-comment-widget.js';
 import { DiffIndexWidget } from '../diff/diff-index-widget.ts';
-import type { GitDiffHunk, GitIndexAction, GitLineRange } from '@glink/protocol/git';
+import { GitIndexAction, type GitDiffHunk, type GitLineRange } from '@glink/protocol/git';
 import {
   captureDiffSelection,
   DiffSide,
@@ -14,6 +15,8 @@ import {
   type DiffFocusRequest,
   type DiffSelection,
 } from '../diff/diff-selection.js';
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   original: string;
@@ -42,6 +45,9 @@ const emit = defineEmits<{
   applyHunk: [hunkIndex: number];
   applySelection: [ranges: GitLineRange[]];
 }>();
+const selectionLabel = computed(() => props.indexAction
+  ? t(props.indexAction === GitIndexAction.stage ? 'git.stageSelection' : 'git.unstageSelection')
+  : undefined);
 const container = useTemplateRef<HTMLDivElement>('container');
 let diffEditor: editor.IStandaloneDiffEditor | undefined;
 let diffModel: editor.IDiffEditorViewModel | undefined;
@@ -81,14 +87,14 @@ onMounted(() => {
     () => props.hunks,
     () => props.changes,
     () => props.hunkAction,
-    () => props.indexAction,
+    selectionLabel,
     () => props.hunkActionDisabled,
   ], () => {
     indexWidget.setState(
       props.hunks,
       props.changes,
       props.hunkAction,
-      props.indexAction,
+      selectionLabel.value,
       props.hunkActionDisabled,
     );
   }, { immediate: true });
@@ -120,8 +126,6 @@ onMounted(() => {
 function attachComments(codeEditor: editor.IStandaloneCodeEditor, side: DiffSide) {
   const button = document.createElement('button');
   button.className = 'diff-comment-action';
-  button.textContent = '+ 添加评论';
-  button.setAttribute('aria-label', '为选中代码添加评论');
   const widget: editor.IContentWidget = {
     getId: () => `glink-comment-${side}`,
     getDomNode: () => button,
@@ -154,7 +158,26 @@ function attachComments(codeEditor: editor.IStandaloneCodeEditor, side: DiffSide
     ));
   }
 
-  const lineWidget = new DiffLineCommentWidget(codeEditor, addComment);
+  const lineWidget = new DiffLineCommentWidget(
+    codeEditor,
+    addComment,
+    (line) => t('review.addLine', { line }),
+  );
+  watch(() => t('review.addComment'), (label) => {
+    button.textContent = `+ ${label}`;
+    button.setAttribute('aria-label', t('review.commentSelection'));
+    lineWidget.setTitle(t('review.addLineComment'));
+    const action = codeEditor.addAction({
+      id: `glink.add-comment.${side}`,
+      label,
+      precondition: 'glinkCommentsEnabled && editorHasSelection',
+      contextMenuGroupId: 'navigation',
+      contextMenuOrder: 1,
+      keybindings: [KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyM],
+      run: comment,
+    });
+    onWatcherCleanup(() => action.dispose());
+  }, { immediate: true });
   codeEditor.addContentWidget(widget);
   button.addEventListener('click', comment, { signal: events.signal });
   const enabled = codeEditor.createContextKey('glinkCommentsEnabled', props.commentable);
@@ -208,15 +231,6 @@ function attachComments(codeEditor: editor.IStandaloneCodeEditor, side: DiffSide
           emit('openAnnotation', annotation.id);
         }
       }
-    }),
-    codeEditor.addAction({
-      id: `glink.add-comment.${side}`,
-      label: '添加评论',
-      precondition: 'glinkCommentsEnabled && editorHasSelection',
-      contextMenuGroupId: 'navigation',
-      contextMenuOrder: 1,
-      keybindings: [KeyMod.CtrlCmd | KeyMod.Alt | KeyCode.KeyM],
-      run: comment,
     }),
   );
 }
@@ -282,7 +296,7 @@ onBeforeUnmount(() => {
   <div
     ref="container"
     class="diff-view"
-    aria-label="File diff"
+    :aria-label="t('git.fileDiff')"
   />
 </template>
 

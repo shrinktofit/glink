@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch, onWatcherCleanup } from 'vue';
 import { GitIndexAction } from '@glink/protocol/git';
 import type {
@@ -28,6 +29,8 @@ import GitRepositorySidebar from './git-repository-sidebar.vue';
 import { GitView } from './git-navigation.js';
 import { provideReviewScope } from '../../review/review-scope.js';
 import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types.js';
+
+const { t } = useI18n();
 
 const props = defineProps<{ repo: GitRepoService; canGoBack: boolean }>();
 const emit = defineEmits<{
@@ -285,7 +288,7 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
       applyStatus(await repo.getWorktreeStatus(lifecycle.signal));
       metadataDirty = false;
     } catch (refreshError: unknown) {
-      error.value += `\n工作树状态刷新失败：${String(refreshError)}`;
+      error.value += `\n${t('git.refreshFailed', { error: String(refreshError) })}`;
       statusReady.value = false;
     }
   } finally {

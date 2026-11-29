@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, watch } from 'vue';
 import type { GitCommitInput } from '@glink/protocol/git';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   busy?: boolean;
@@ -50,14 +53,14 @@ function submit() {
   >
     <input
       v-model="summary"
-      aria-label="Commit message"
-      placeholder="Commit subject"
+      :aria-label="t('git.commitMessage')"
+      :placeholder="t('git.commitSubject')"
       :disabled="busy"
     >
     <textarea
       v-model="description"
-      aria-label="Commit description"
-      placeholder="Description"
+      :aria-label="t('git.commitDescription')"
+      :placeholder="t('common.description')"
       :disabled="busy"
       @keydown.ctrl.enter.prevent="submit"
       @keydown.meta.enter.prevent="submit"
@@ -72,7 +75,7 @@ function submit() {
         :disabled="!canSubmit"
         :title="amend ? amendBlockedReason : commitBlockedReason"
       >
-        Commit
+        {{ t('git.commit') }}
       </v-btn>
       <label :title="amendBlockedReason">
         <input
@@ -80,7 +83,7 @@ function submit() {
           type="checkbox"
           :disabled="busy || previousMessage === undefined || !!amendBlockedReason"
         >
-        Amend
+        {{ t('git.amend') }}
       </label>
     </div>
   </form>

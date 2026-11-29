@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import {
   worktreePreflightChecks,
   PreflightState,
   WorktreeDeletionPhase,
-  worktreeDeletionPhaseDescriptions,
   type WorktreePreflightProgress,
   type WorktreeDeletionPlan,
   type WorktreeDeletionResult,
@@ -14,6 +14,8 @@ import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
 import PreflightChecks from '../preflight-checks.vue';
 import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
+
+const { t } = useI18n();
 
 const props = defineProps<{ path: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -55,24 +57,26 @@ const executionRows = computed(() => executionPlan.value?.worktrees.map((target)
             ? PreflightState.pending
             : PreflightState.inProgress,
     description: interrupted
-      ? `进度中断，最后收到：${worktreeDeletionPhaseDescriptions[phase]}`
+      ? t('worktreeDeletion.interrupted', { phase: t(`worktreeDeletion.phases.${phase}`) })
       : result.value && phase === WorktreeDeletionPhase.queued
-        ? '未执行'
-        : worktreeDeletionPhaseDescriptions[phase],
+        ? t('worktreeDeletion.notExecuted')
+        : t(`worktreeDeletion.phases.${phase}`),
     detail: update?.detail,
   };
 }) ?? []);
 const executionSummary = computed(() => {
   if (working.value) {
-    return progress.value && worktreeDeletionPhaseDescriptions[progress.value.phase];
+    return progress.value && t(`worktreeDeletion.phases.${progress.value.phase}`);
   }
   if (!result.value) {
-    return '执行未完成';
+    return t('worktreeDeletion.incomplete');
   }
   if (result.value.failed) {
-    return '删除已停止';
+    return t('worktreeDeletion.stopped');
   }
-  return result.value.recordErrors.length ? '工作树已删除，记录清理未完成' : '删除完成';
+  return result.value.recordErrors.length
+    ? t('worktreeDeletion.recordsIncomplete')
+    : t('worktreeDeletion.complete');
 });
 
 async function prepare() {
@@ -199,7 +203,7 @@ onMounted(() => {
     @cancel="working ? $event.preventDefault() : emit('close')"
   >
     <h2 id="delete-worktree-title">
-      彻底删除工作树
+      {{ t('worktreeDeletion.title') }}
     </h2>
     <p class="path">
       {{ path }}
@@ -209,43 +213,48 @@ onMounted(() => {
         v-if="loading"
         role="status"
       >
-        正在检查工作树和所有工作区引用…
+        {{ t('worktreeDeletion.checking') }}
       </p>
       <preflight-checks
         :checks="checks.map((check) => ({
           ...check,
-          description: worktreePreflightChecks.find((item) => item.id === check.id)!.description,
+          description: t(`worktreeDeletion.checks.${check.id}`),
         }))"
       />
       <template v-if="plan">
         <p class="warning">
-          此操作不可撤销。未提交修改、未跟踪文件及被忽略文件都会被删除。
+          {{ t('worktreeDeletion.irreversible') }}
         </p>
         <ul>
           <li
             v-for="target in plan.worktrees"
             :key="target.path"
           >
-            <strong>{{ target.main ? '主工作树' : 'Linked worktree' }}</strong>
+            <strong>{{ target.main
+              ? t('worktreeDeletion.mainWorktree')
+              : t('worktreeDeletion.linkedWorktree') }}</strong>
             <span class="path">{{ target.path }}</span>
             <small
               v-if="target.main"
               class="warning"
-            >将删除本地仓库数据，包括本地分支、stash 和未推送提交。
-              子模块的仓库数据随其所属父仓库一并清理。</small>
+            >{{ t('worktreeDeletion.repositoryData') }}</small>
             <small v-else-if="target.branch">
-              保留仓库及分支 {{ target.branch.replace('refs/heads/', '') }}。
+              {{ t('worktreeDeletion.keepBranch', {
+                branch: target.branch.replace('refs/heads/', ''),
+              }) }}
             </small>
-            <small v-else>保留仓库及分支。</small>
-            <small v-if="target.detached">Detached HEAD：{{ target.head }}</small>
+            <small v-else>{{ t('worktreeDeletion.keepRepository') }}</small>
+            <small v-if="target.detached">
+              {{ t('worktreeDeletion.detachedHead', { head: target.head }) }}
+            </small>
             <small
               v-if="!target.main && target.head && !target.survivingRefs.length"
               class="warning"
-            >当前提交没有删除后仍保留的引用，可能丢失。</small>
+            >{{ t('worktreeDeletion.commitRisk') }}</small>
           </li>
         </ul>
         <template v-if="plan.references.length">
-          <p>同时从以下工作区移除项目及关联：</p>
+          <p>{{ t('worktreeDeletion.removeReferences') }}</p>
           <ul>
             <li
               v-for="reference in plan.references"
@@ -259,14 +268,14 @@ onMounted(() => {
           v-else
           class="muted"
         >
-          没有工作区引用此工作树。
+          {{ t('worktreeDeletion.noReferences') }}
         </p>
       </template>
     </template>
     <section
       v-else
       class="execution"
-      aria-label="删除执行进度"
+      :aria-label="t('worktreeDeletion.executionProgress')"
     >
       <ol class="progress-list execution-targets">
         <li
@@ -280,7 +289,7 @@ onMounted(() => {
               indeterminate
               :size="16"
               :width="2"
-              aria-label="正在删除"
+              :aria-label="t('worktreeDeletion.deleting')"
             />
             <span
               v-else
@@ -309,7 +318,9 @@ onMounted(() => {
         role="status"
         aria-live="polite"
       >
-        <span>已删除 {{ completed }} / {{ executionRows.length }} 个工作树</span>
+        <span>{{ t('worktreeDeletion.completedCount', {
+          completed, total: executionRows.length,
+        }) }}</span>
         <span class="current-operation">
           <v-progress-circular
             v-if="working"
@@ -326,7 +337,7 @@ onMounted(() => {
         :height="4"
         rounded
         color="primary"
-        aria-label="工作树删除完成数量"
+        :aria-label="t('worktreeDeletion.completedLabel')"
       />
     </section>
     <template v-if="result">
@@ -335,7 +346,7 @@ onMounted(() => {
         class="ws-error"
         role="alert"
       >
-        删除失败：{{ result.failed.path }} — {{ result.failed.error }}。操作可能已部分完成，请检查后重试。
+        {{ t('worktreeDeletion.failed', { path: result.failed.path, error: result.failed.error }) }}
       </p>
       <p
         v-for="entry in result.recordErrors"
@@ -343,7 +354,9 @@ onMounted(() => {
         class="ws-error"
         role="alert"
       >
-        磁盘删除已完成，但工作区 {{ entry.workspaceId }} 的记录清理失败：{{ entry.error }}
+        {{ t('worktreeDeletion.recordError', {
+          workspace: entry.workspaceId, error: entry.error,
+        }) }}
       </p>
     </template>
     <p
@@ -359,7 +372,7 @@ onMounted(() => {
         :disabled="working"
         @click="emit('close')"
       >
-        {{ executionPlan ? '关闭' : '取消' }}
+        {{ executionPlan ? t('common.close') : t('common.cancel') }}
       </button>
       <button
         v-if="error && !result"
@@ -367,7 +380,7 @@ onMounted(() => {
         :disabled="working || loading"
         @click="prepare"
       >
-        重新检查
+        {{ t('common.recheck') }}
       </button>
       <button
         v-if="result?.recordErrors.length && result.cleanupToken"
@@ -375,7 +388,7 @@ onMounted(() => {
         :disabled="working"
         @click="retryRecords"
       >
-        重试记录清理
+        {{ t('worktreeDeletion.retryRecords') }}
       </button>
       <button
         v-if="!executionPlan"
@@ -383,7 +396,7 @@ onMounted(() => {
         :disabled="!canDelete"
         @click="remove"
       >
-        确认彻底删除
+        {{ t('worktreeDeletion.confirm') }}
       </button>
     </footer>
   </dialog>

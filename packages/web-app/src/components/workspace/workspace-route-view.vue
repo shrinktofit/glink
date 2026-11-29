@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { inject, onWatcherCleanup, ref, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
@@ -6,6 +7,8 @@ import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
 import WorkspacePage from './workspace-page.vue';
 import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
+
+const { t } = useI18n();
 
 const props = defineProps<{ name: string }>();
 const app = inject(appKey)!;
@@ -30,8 +33,8 @@ watch(
       const matches = app.catalog.value!.workspaces.filter((entry) => entry.name === name);
       if (matches.length !== 1) {
         error.value = matches.length
-          ? '工作区名称重复，无法确定要打开的工作区。'
-          : `找不到工作区“${name}”。`;
+          ? t('workspace.duplicateName')
+          : t('workspace.notFound', { name });
         return;
       }
       const document = await app.workspaceService.get(matches[0].id, controller.signal);
@@ -68,7 +71,7 @@ watch(
       class="muted"
       role="status"
     >
-      正在打开工作区…
+      {{ t('workspace.opening') }}
     </p>
     <template v-else>
       <p
@@ -80,7 +83,7 @@ watch(
       <router-link
         class="ws-button"
         :to="{ name: RouteName.workspaceStarter }"
-      >返回工作区列表</router-link>
+      >{{ t('workspace.backToList') }}</router-link>
     </template>
   </main>
 </template>

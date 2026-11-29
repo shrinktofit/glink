@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { inject } from 'vue';
 import { appKey } from './app-context.js';
 import WorktreeDeleteDialog from './components/git/worktree-delete-dialog.vue';
@@ -9,6 +10,10 @@ import ReviewLauncher from './components/review/review-launcher.vue';
 import ReviewPanel from './components/review/review-panel.vue';
 import ReviewCommentDialog from './components/review/review-comment-dialog.vue';
 import { useReviewStore } from './review/review-store.js';
+import { useLocalePreference } from './i18n.ts';
+
+const { t } = useI18n();
+useLocalePreference();
 const route = useRoute();
 const app = inject(appKey)!;
 const review = useReviewStore();
@@ -30,8 +35,8 @@ const review = useReviewStore();
             route.name === RouteName.workspace
               ? route.params.name
               : route.name === RouteName.worktree
-                ? 'Repository'
-                : 'Workspaces'
+                ? t('app.repository')
+                : t('app.workspaces')
           }}</span>
           <review-launcher />
         </header>

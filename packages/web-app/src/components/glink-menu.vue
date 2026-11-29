@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { inject, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { RouteName } from '../router.js';
 import { appKey } from '../app-context.js';
 import type { WindowControls } from '../native-window.js';
+import { languageOptions } from '../i18n.ts';
+
+const { t, locale } = useI18n();
 const open = ref(false);
 const app = inject(appKey)!;
 const route = useRoute();
@@ -26,7 +30,7 @@ async function openDevTools() {
   >
     <button
       class="brand"
-      aria-label="Glink menu"
+      :aria-label="t('app.menu')"
       :aria-expanded="open"
       @click="open = !open"
     >
@@ -60,14 +64,14 @@ async function openDevTools() {
           :to="{ name: RouteName.starter }"
           @click="open = false"
         >
-          返回开始页面
+          {{ t('app.backToStart') }}
         </router-link>
         <router-link
           role="menuitem"
           :to="{ name: RouteName.workspaceStarter }"
           @click="open = false"
         >
-          工作区
+          {{ t('app.workspaces') }}
         </router-link>
         <router-link
           role="menuitem"
@@ -82,22 +86,42 @@ async function openDevTools() {
           }"
           @click="open = false"
         >
-          仓库浏览
+          {{ t('app.repository') }}
         </router-link>
         <hr role="separator">
         <button
           role="menuitem"
           @click="reloadWindow"
         >
-          重载窗口
+          {{ t('app.reload') }}
         </button>
         <button
           v-if="nativeWindow"
           role="menuitem"
           @click="openDevTools"
         >
-          打开开发者工具
+          {{ t('app.devTools') }}
         </button>
+        <hr role="separator">
+        <div
+          role="group"
+          :aria-label="t('app.language')"
+        >
+          <button
+            v-for="option in languageOptions"
+            :key="option.locale"
+            role="menuitemradio"
+            :aria-checked="locale === option.locale"
+            :lang="option.locale"
+            @click="locale = option.locale; open = false"
+          >
+            <span
+              class="language-check"
+              aria-hidden="true"
+            >{{ locale === option.locale ? '✓' : '' }}</span>
+            {{ option.name }}
+          </button>
+        </div>
       </div>
     </template>
   </div>
@@ -128,5 +152,9 @@ strong {
   top: calc(100% + 0.25em);
   left: 0;
   z-index: 91;
+}
+.language-check {
+  display: inline-block;
+  width: 1.2em;
 }
 </style>

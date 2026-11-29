@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router';
 import { VMenu } from 'vuetify/components/VMenu';
@@ -12,6 +13,8 @@ import {
   type RecentEntry,
 } from '../ui-state/recent-entries-store.js';
 import StarterEntryIcon from './starter-entry-icon.vue';
+
+const { t } = useI18n();
 
 interface RecentRow {
   key: string;
@@ -39,7 +42,7 @@ const rows = computed(() => recents.entries.flatMap((entry): RecentRow[] => {
         key,
         entry,
         name: workspace.name,
-        detail: `${workspace.projectCount} 个项目`,
+        detail: t('workspace.projectCount', workspace.projectCount),
         to: { name: RouteName.workspace, params: { name: workspace.name } },
       }]
       : [];
@@ -67,7 +70,7 @@ onUnmounted(() => controller.abort());
 function openWorktree() {
   const path = worktreePath.value.trim().replaceAll('\\', '/');
   if (!path.startsWith('/') && !/^[a-z]:\//i.test(path)) {
-    openError.value = '请输入工作树的绝对路径。';
+    openError.value = t('starter.requireAbsolutePath');
     return;
   }
   openDialog.value!.close();
@@ -90,17 +93,17 @@ function removeRecent(entry: RecentEntry) {
 
 <template>
   <main class="starter">
-    <h1>开始</h1>
+    <h1>{{ t('app.start') }}</h1>
     <nav
       class="entry-actions"
-      aria-label="打开"
+      :aria-label="t('common.open')"
     >
       <router-link
         class="entry"
         :to="{ name: RouteName.workspaceStarter }"
       >
         <starter-entry-icon :kind="RecentEntryKind.workspace" />
-        <span>工作区</span>
+        <span>{{ t('app.workspaces') }}</span>
         <svg
           class="chevron"
           viewBox="0 0 24 24"
@@ -114,7 +117,7 @@ function removeRecent(entry: RecentEntry) {
         @click="openError = ''; openDialog!.showModal()"
       >
         <starter-entry-icon :kind="RecentEntryKind.worktree" />
-        <span>打开工作树…</span>
+        <span>{{ t('starter.openWorktreePrompt') }}</span>
         <svg
           class="chevron"
           viewBox="0 0 24 24"
@@ -136,11 +139,11 @@ function removeRecent(entry: RecentEntry) {
       class="ws-error"
       role="alert"
     >
-      无法读写最近记录：{{ recents.storageError }}
+      {{ t('starter.recentStorageError') }}{{ recents.storageError }}
     </p>
     <section aria-labelledby="recent-title">
       <h2 id="recent-title">
-        最近打开
+        {{ t('starter.recent') }}
       </h2>
       <div class="recent-list">
         <article
@@ -160,7 +163,8 @@ function removeRecent(entry: RecentEntry) {
               <span class="item-detail muted">{{ row.detail }}</span>
             </span>
             <span class="item-type muted">
-              {{ row.entry.kind === RecentEntryKind.workspace ? '工作区' : '工作树' }}
+              {{ row.entry.kind === RecentEntryKind.workspace
+                ? t('app.workspaces') : t('git.worktree') }}
             </span>
           </router-link>
           <v-menu
@@ -176,7 +180,7 @@ function removeRecent(entry: RecentEntry) {
               <button
                 v-bind="activatorProps"
                 class="more muted"
-                :aria-label="`${row.name} 的最近记录菜单`"
+                :aria-label="t('starter.recentMenu', { name: row.name })"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -204,13 +208,13 @@ function removeRecent(entry: RecentEntry) {
             <v-list
               class="command-menu"
               role="menu"
-              aria-label="最近记录操作"
+              :aria-label="t('starter.recentActions')"
             >
               <button
                 role="menuitem"
                 @click="removeRecent(row.entry)"
               >
-                从最近记录移除
+                {{ t('starter.removeRecent') }}
               </button>
             </v-list>
           </v-menu>
@@ -220,20 +224,20 @@ function removeRecent(entry: RecentEntry) {
         v-if="!rows.length"
         class="ws-empty"
       >
-        暂无最近记录
+        {{ t('starter.noRecents') }}
       </p>
     </section>
     <dialog ref="open-dialog">
       <form @submit.prevent="openWorktree">
-        <h2>打开工作树</h2>
-        <label class="ws-field">工作树目录
+        <h2>{{ t('git.openWorktree') }}</h2>
+        <label class="ws-field">{{ t('git.worktreeDirectory') }}
           <input
             v-model="worktreePath"
             required
             autofocus
             autocomplete="off"
             :spellcheck="false"
-            placeholder="绝对路径"
+            :placeholder="t('starter.absolutePath')"
             @input="openError = ''"
           >
         </label>
@@ -250,13 +254,13 @@ function removeRecent(entry: RecentEntry) {
             class="ws-button"
             @click="openDialog!.close()"
           >
-            取消
+            {{ t('common.cancel') }}
           </button>
           <button
             class="ws-button primary"
             :disabled="!worktreePath.trim()"
           >
-            打开
+            {{ t('common.open') }}
           </button>
         </div>
       </form>

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, ref, watch } from 'vue';
 import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
 import { useWorkspaceCommitFilterStore } from '../../ui-state/workspace-commit-filter-store.js';
+
+const { t } = useI18n();
 const props = defineProps<{
   workspace: WorkspaceDocument;
   statuses: WorkspaceProjectStatus[];
@@ -58,7 +61,7 @@ const projectAmendBlockedReason = computed(() => {
     const project = props.workspace.projects.find((item) => item.id === id)!;
     if (!status || status.error || !status.head
       || status.baselineCommit !== project.baseline?.commit) {
-      return `${project.name}: 等待有效的项目状态。`;
+      return t('workspace.projectWaitingStatus', { name: project.name });
     }
     if (status.amendBlockedReason) {
       return `${project.name}: ${status.amendBlockedReason}`;
@@ -67,7 +70,7 @@ const projectAmendBlockedReason = computed(() => {
   return undefined;
 });
 const amendSelectionBlockedReason = computed(() =>
-  selected.value.length === 1 ? undefined : '修订提交目前只能选择一个 Project。',
+  selected.value.length === 1 ? undefined : t('workspace.amendOneProject'),
 );
 const amendBlockedReason = computed(() =>
   amendSelectionBlockedReason.value ?? projectAmendBlockedReason.value,
@@ -122,14 +125,14 @@ defineExpose({ clear });
   >
     <input
       v-model="message"
-      aria-label="Workspace commit message"
-      placeholder="Commit subject"
+      :aria-label="t('workspace.commitMessage')"
+      :placeholder="t('git.commitSubject')"
       :disabled="busy"
     >
     <textarea
       v-model="description"
-      aria-label="Workspace commit description"
-      placeholder="Description"
+      :aria-label="t('workspace.commitDescription')"
+      :placeholder="t('common.description')"
       :disabled="busy"
       rows="2"
       @keydown.ctrl.enter.prevent="submit"
@@ -143,7 +146,7 @@ defineExpose({ clear });
           :aria-expanded="showFilter"
           @click="showFilter = !showFilter"
         >
-          Projects · {{ selected.length }}/{{ enabledProjects.length }} ▾
+          {{ t('workspace.projects') }} · {{ selected.length }}/{{ enabledProjects.length }} ▾
         </button>
         <div
           v-if="showFilter"
@@ -160,14 +163,13 @@ defineExpose({ clear });
             :disabled="busy"
           >{{
             project.name
-          }}<small class="muted">{{
-            statuses.find((status) => status.projectId === project.id)?.staged.length ?? 0
-          }}
-            staged</small></label>
+          }}<small class="muted">{{ t('workspace.stagedCount', {
+            count: statuses.find((status) => status.projectId === project.id)?.staged.length ?? 0,
+          }) }}</small></label>
         </div>
       </div>
       <v-tooltip
-        :text="loading ? '正在刷新项目状态。' : amendBlockedReason"
+        :text="loading ? t('workspace.refreshingStatus') : amendBlockedReason"
         :disabled="!loading && !amendBlockedReason"
         location="top"
       >
@@ -180,18 +182,19 @@ defineExpose({ clear });
               v-model="amend"
               type="checkbox"
               :disabled="busy || loading || !!amendBlockedReason"
-            >Amend
+            >{{ t('git.amend') }}
           </label>
         </template>
       </v-tooltip>
       <span class="scope muted">{{
-        amend ? '1 to amend' : `${eligible.length} to commit`
+        amend ? t('workspace.toAmend') : t('workspace.toCommit', { count: eligible.length })
       }}</span><button
         class="ws-button primary"
         :disabled="!canSubmit"
         :title="amend ? amendBlockedReason : commitBlockedReason"
       >
-        {{ busy ? 'Committing…' : amend ? 'Amend commit' : 'Commit workspace' }}
+        {{ busy ? t('workspace.committing')
+          : amend ? t('workspace.amendCommit') : t('workspace.commitWorkspace') }}
       </button>
     </div>
   </form>

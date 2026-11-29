@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { GitRevisionKind, type GitReferenceOption, type GitRevision } from '@glink/protocol/git';
 import {
@@ -7,6 +8,8 @@ import {
   type ProjectBaseline,
 } from '@glink/protocol/workspace';
 import GitRefSelect from '../git/git-ref-select.vue';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   references: readonly GitReferenceOption[];
@@ -39,18 +42,18 @@ const tooltip = computed(() => {
   const result = comparison.value;
   const name = selection.value.revision.replace(/^refs\/(heads|remotes|tags)\//, '');
   if (result?.state === BaselineRefState.missing) {
-    return `引用 ${name} 不存在，已保存的基线提交仍然保留。`;
+    return t('workspace.refMissing', { name });
   }
   if (result?.state !== BaselineRefState.available) {
     return '';
   }
   const { aheadCount: ahead, behindCount: behind } = result;
   const relation = ahead && behind
-    ? `已分叉：基线领先 ${ahead} 个提交、落后 ${behind} 个提交`
+    ? t('workspace.baselineDiverged', { ahead, behind })
     : ahead
-      ? `基线领先 ${name} ${ahead} 个提交`
-      : `基线落后 ${name} ${behind} 个提交`;
-  return `${relation}。同步至 ${result.commit.slice(0, 12)}，保存后生效。`;
+      ? t('workspace.baselineAhead', { name, count: ahead }, ahead)
+      : t('workspace.baselineBehind', { name, count: behind }, behind);
+  return t('workspace.baselineSyncHint', { relation, commit: result.commit.slice(0, 12) });
 });
 
 async function check(value: ProjectBaseline & { ref: string }, selecting = false) {
@@ -72,7 +75,9 @@ async function check(value: ProjectBaseline & { ref: string }, selecting = false
     }
   } catch (cause: unknown) {
     if (!request.signal.aborted) {
-      error.value = `无法检查基线引用：${cause instanceof Error ? cause.message : String(cause)}`;
+      error.value = t('workspace.baselineCheckFailed', {
+        error: cause instanceof Error ? cause.message : String(cause),
+      });
     }
   } finally {
     if (controller === request) {
@@ -123,7 +128,7 @@ onUnmounted(() => controller?.abort());
       :model-value="selection"
       :references="references"
       :disabled="disabled"
-      label="基线"
+      :label="t('workspace.baseline')"
       optional
       @update:model-value="select"
     >
@@ -133,7 +138,7 @@ onUnmounted(() => controller?.abort());
           indeterminate
           :size="18"
           :width="2"
-          aria-label="正在检查基线引用"
+          :aria-label="t('workspace.checkingBaseline')"
         />
         <v-tooltip
           v-else-if="changed || comparison?.state === BaselineRefState.missing"
@@ -147,7 +152,7 @@ onUnmounted(() => controller?.abort());
               v-bind="tooltipProps"
               type="button"
               class="baseline-action ws-icon"
-              aria-label="同步基线"
+              :aria-label="t('workspace.syncBaseline')"
               :disabled="disabled"
               @click="synchronize"
             >
@@ -171,7 +176,7 @@ onUnmounted(() => controller?.abort());
               class="baseline-warning"
               tabindex="0"
               role="img"
-              aria-label="基线引用不存在"
+              :aria-label="t('workspace.missingBaselineRef')"
             >
               <svg
                 viewBox="0 0 20 20"

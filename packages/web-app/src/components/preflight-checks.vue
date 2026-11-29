@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { PreflightState } from '@glink/protocol/git';
+
+const { t } = useI18n();
 
 defineProps<{
   checks: ReadonlyArray<{
@@ -14,7 +17,7 @@ defineProps<{
 <template>
   <ol
     class="preflight-checks"
-    aria-label="删除预检进度"
+    :aria-label="t('preflight.progress')"
     aria-live="polite"
   >
     <li
@@ -28,7 +31,7 @@ defineProps<{
           indeterminate
           :size="16"
           :width="2"
-          aria-label="正在检查"
+          :aria-label="t('preflight.checking')"
         />
         <svg
           v-else

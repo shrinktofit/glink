@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { DiffSide } from '../../diff/diff-selection.js';
-import { reviewComparisonLabels, type ReviewQuote } from '../../review/review-types.js';
+import type { ReviewQuote } from '../../review/review-types.js';
+
+const { t } = useI18n();
 
 defineProps<{ quote: ReviewQuote; changed?: boolean }>();
 const emit = defineEmits<{ locate: [] }>();
@@ -12,36 +15,41 @@ const emit = defineEmits<{ locate: [] }>();
       type="button"
       class="quote-location"
       :title="`${quote.source.worktreePath}/${quote.source.path}`"
-      aria-label="定位评论代码"
+      :aria-label="t('review.locateCode')"
       @click="emit('locate')"
     >
       <span class="project">{{ quote.source.projectName }}</span>
       <strong>{{ quote.source.path }}</strong>
       <span class="range">
-        {{ quote.selection.side === DiffSide.original ? '旧版' : '新版' }}
+        {{ quote.selection.side === DiffSide.original
+          ? t('review.original') : t('review.modified') }}
         L{{ quote.selection.range.startLineNumber }}–{{ quote.selection.range.endLineNumber }}
       </span>
     </button>
     <div class="quote-meta">
-      <span>{{ reviewComparisonLabels[quote.source.comparison] }}</span>
+      <span>{{ t(`git.${quote.source.comparison}`) }}</span>
       <code v-if="quote.source.commit">{{ quote.source.commit.slice(0, 8) }}</code>
       <span
         v-if="changed"
         class="changed"
-      >引用内容已变化</span>
+      >{{ t('review.quoteChanged') }}</span>
     </div>
     <details>
-      <summary>查看代码快照</summary>
+      <summary>{{ t('review.viewSnapshot') }}</summary>
       <div class="snapshot selected">
-        <span>选中内容</span>
+        <span>{{ t('review.selectedContent') }}</span>
         <pre>{{ quote.selection.text }}</pre>
       </div>
       <div class="snapshot original">
-        <span>旧版 · L{{ quote.selection.original.startLineNumber }}</span>
+        <span>{{ t('review.originalLine', {
+          line: quote.selection.original.startLineNumber,
+        }) }}</span>
         <pre>{{ quote.selection.original.text }}</pre>
       </div>
       <div class="snapshot modified">
-        <span>新版 · L{{ quote.selection.modified.startLineNumber }}</span>
+        <span>{{ t('review.modifiedLine', {
+          line: quote.selection.modified.startLineNumber,
+        }) }}</span>
         <pre>{{ quote.selection.modified.text }}</pre>
       </div>
     </details>

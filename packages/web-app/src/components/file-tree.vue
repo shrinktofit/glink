@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T extends FileTreeEntry">
+import { useI18n } from 'vue-i18n';
 import {
   computed,
   inject,
@@ -23,6 +24,8 @@ import {
 } from './file-tree-selection.js';
 import TreeDisclosure from './tree-disclosure.vue';
 import { useExpansionState } from '../ui-state/use-expansion-state.js';
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   items: readonly T[];
@@ -359,7 +362,7 @@ function navigate(event: KeyboardEvent, index: number) {
         type="button"
         tabindex="-1"
         :disabled="isDisabled(node.path)"
-        :aria-label="`${expanded ? 'Collapse' : 'Expand'} ${node.path}`"
+        :aria-label="t(expanded ? 'tree.collapse' : 'tree.expand', { path: node.path })"
         @click.stop="toggle($event, index)"
         @dblclick.stop
       >

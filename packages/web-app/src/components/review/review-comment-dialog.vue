@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { useReviewStore } from '../../review/review-store.js';
 import ReviewQuoteView from './review-quote.vue';
+
+const { t } = useI18n();
 
 const review = useReviewStore();
 const scope = computed(() => review.activeScope!);
@@ -27,12 +30,12 @@ onBeforeUnmount(() => dialog.value!.close());
       <form @submit.prevent="review.finishComment(scope)">
         <header>
           <h2 id="review-comment-title">
-            {{ composer.commentId ? '编辑评论' : '添加评论' }}
+            {{ composer.commentId ? t('review.editComment') : t('review.addComment') }}
           </h2>
           <button
             type="button"
             class="ws-icon"
-            aria-label="取消评论"
+            :aria-label="t('review.cancelComment')"
             @click="review.cancelComment(scope)"
           >
             ×
@@ -46,7 +49,7 @@ onBeforeUnmount(() => dialog.value!.close());
           />
           <textarea
             ref="comment-input"
-            aria-label="评论内容"
+            :aria-label="t('review.commentBody')"
             rows="5"
             :value="composer.body"
             @input="review.setCommentBody(scope, ($event.target as HTMLTextAreaElement).value)"
@@ -58,24 +61,24 @@ onBeforeUnmount(() => dialog.value!.close());
             class="ws-error"
             role="alert"
           >
-            草稿未能保存到浏览器：{{ review.storageError }}
+            {{ t('review.storageError') }}{{ review.storageError }}
           </p>
         </div>
         <footer class="ws-actions">
-          <span class="keyboard-hint">Ctrl / ⌘ + Enter 保存</span>
+          <span class="keyboard-hint">{{ t('review.saveShortcut') }}</span>
           <button
             type="button"
             class="ws-button"
             @click="review.cancelComment(scope)"
           >
-            取消
+            {{ t('common.cancel') }}
           </button>
           <button
             type="submit"
             class="ws-button primary"
             :disabled="!composer.body.trim()"
           >
-            保存评论
+            {{ t('review.saveComment') }}
           </button>
         </footer>
       </form>

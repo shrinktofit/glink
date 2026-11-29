@@ -55,8 +55,9 @@ describe('Shared checkout protection dialog', () => {
     const { wrapper, execute } = openDialog();
     await flushPromises();
     expect(wrapper.get<HTMLInputElement>('input').element.value).toBe(suggestion);
-    expect(wrapper.get('h2').text()).toBe('创建备份分支');
-    expect(wrapper.text()).toContain('当前提交可能丢失，请先创建备份分支。');
+    expect(wrapper.get('h2').text()).toBe('Create backup branch');
+    expect(wrapper.text())
+      .toContain('The current commit may be lost. Create a backup branch first.');
     expect(wrapper.text()).toContain(oldHead.slice(0, 8));
     expect(wrapper.text()).toContain(target.slice(0, 8));
     await wrapper.get('footer button').trigger('click');
@@ -138,8 +139,8 @@ describe('Shared checkout protection dialog', () => {
     await flushPromises();
     await wrapper.get('form').trigger('submit');
     await flushPromises();
-    expect(wrapper.get('h2').text()).toBe('无法检出提交');
-    expect(wrapper.text()).toContain(`已创建备份分支 ${suggestion}`);
+    expect(wrapper.get('h2').text()).toBe('Could not check out commit');
+    expect(wrapper.text()).toContain(`Backup branch ${suggestion} was created`);
     expect(wrapper.get('[role="alert"]').text()).toContain('local.txt');
     expect(wrapper.emitted('changed')).toHaveLength(1);
     expect(wrapper.emitted('close')).toBeUndefined();
@@ -163,7 +164,7 @@ describe('Shared checkout protection dialog', () => {
       backupBranch: 'detached-backup-cccccccc',
     });
     const recheck = wrapper.findAll('footer button')
-      .find((button) => button.text() === '重新检查并继续')!;
+      .find((button) => button.text() === 'Check again and continue')!;
     await recheck.trigger('click');
     await flushPromises();
     expect(wrapper.get<HTMLInputElement>('input').element.value).toBe('detached-backup-cccccccc');
@@ -178,7 +179,7 @@ describe('Shared checkout protection dialog', () => {
     await flushPromises();
     await wrapper.get('form').trigger('submit');
     await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain('结果可能未知');
+    expect(wrapper.get('[role="alert"]').text()).toContain('did not complete');
     expect(execute).toHaveBeenCalledOnce();
     expect(wrapper.emitted('close')).toBeUndefined();
   });
@@ -215,7 +216,7 @@ describe('Commit checkout entry and repository refresh', () => {
     });
     await flushPromises();
     await wrapper.findAll('tr')[1].trigger('contextmenu', { clientX: 40, clientY: 60 });
-    expect(wrapper.get('[role="menuitem"]').text()).toBe('检出此提交（分离HEAD）');
+    expect(wrapper.get('[role="menuitem"]').text()).toBe('Check out commit (detached HEAD)');
     await wrapper.get('[role="menuitem"]').trigger('click');
     expect(wrapper.emitted('checkout')).toEqual([[target]]);
   });

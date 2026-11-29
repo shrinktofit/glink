@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, ref, useTemplateRef } from 'vue';
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{ vertical?: boolean; min?: number; max?: number }>(), {
   vertical: false,
@@ -69,7 +72,7 @@ function resizeWithKey(event: KeyboardEvent) {
       :aria-valuenow="Math.round(ratio * 100)"
       :aria-valuemin="Math.round(min * 100)"
       :aria-valuemax="Math.round(max * 100)"
-      aria-label="Resize panels"
+      :aria-label="t('tree.resize')"
       @pointerdown="start"
       @pointermove="drag"
       @pointerup="dragging = false"

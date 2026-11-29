@@ -100,17 +100,17 @@ describe('Collecting and mock-delivering comments across file diffs', () => {
     await flushPromises();
     wrapper.getComponent({ name: 'DiffView' }).vm.$emit('commentSelection', selection);
     await flushPromises();
-    expect(wrapper.find('[aria-label="评论草稿面板"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Comment drafts panel"]').exists()).toBe(false);
     const dialog = wrapper.get('dialog');
     expect((dialog.element as HTMLDialogElement).open).toBe(true);
-    const input = wrapper.get('[aria-label="评论内容"]');
+    const input = wrapper.get('[aria-label="Comment"]');
     expect(document.activeElement).toBe(input.element);
     await input.setValue('Comment saved from the dialog');
     await dialog.get('form').trigger('submit');
     expect(wrapper.find('dialog').exists()).toBe(false);
-    expect(wrapper.find('[aria-label="评论草稿面板"]').exists()).toBe(false);
-    await wrapper.get('[aria-label="评论草稿"]').trigger('click');
-    expect(wrapper.get('[aria-label="评论草稿面板"]').text())
+    expect(wrapper.find('[aria-label="Comment drafts panel"]').exists()).toBe(false);
+    await wrapper.get('[aria-label="Comment drafts"]').trigger('click');
+    expect(wrapper.get('[aria-label="Comment drafts panel"]').text())
       .toContain('Comment saved from the dialog');
   });
 
@@ -121,11 +121,11 @@ describe('Collecting and mock-delivering comments across file diffs', () => {
     await flushPromises();
     wrapper.getComponent({ name: 'DiffView' }).vm.$emit('commentSelection', selection);
     await flushPromises();
-    await wrapper.get('[aria-label="评论内容"]').setValue('Discard this question');
+    await wrapper.get('[aria-label="Comment"]').setValue('Discard this question');
     await wrapper.get('dialog').trigger('cancel');
     expect(wrapper.find('dialog').exists()).toBe(false);
-    expect(wrapper.find('[aria-label="评论草稿面板"]').exists()).toBe(false);
-    await wrapper.get('[aria-label="评论草稿"]').trigger('click');
+    expect(wrapper.find('[aria-label="Comment drafts panel"]').exists()).toBe(false);
+    await wrapper.get('[aria-label="Comment drafts"]').trigger('click');
     expect(wrapper.text()).not.toContain('Discard this question');
     expect(wrapper.findAll('.comment-card')).toHaveLength(0);
   });
@@ -138,20 +138,20 @@ describe('Collecting and mock-delivering comments across file diffs', () => {
     const diffView = wrapper.getComponent({ name: 'DiffView' });
     diffView.vm.$emit('commentSelection', selection);
     await flushPromises();
-    await wrapper.get('[aria-label="评论内容"]').setValue('Saved question');
+    await wrapper.get('[aria-label="Comment"]').setValue('Saved question');
     await wrapper.get('dialog form').trigger('submit');
     diffView.vm.$emit('openAnnotation', diffView.props('annotations')[0].id);
     await flushPromises();
-    expect(wrapper.get('[aria-label="评论内容"]').element)
+    expect(wrapper.get('[aria-label="Comment"]').element)
       .toHaveProperty('value', 'Saved question');
-    await wrapper.get('[aria-label="评论内容"]').setValue('Unsaved edit');
-    (wrapper.get('dialog [aria-label="定位评论代码"]').element as HTMLButtonElement).click();
+    await wrapper.get('[aria-label="Comment"]').setValue('Unsaved edit');
+    (wrapper.get('dialog [aria-label="Locate quoted code"]').element as HTMLButtonElement).click();
     await flushPromises();
-    expect(wrapper.get('[aria-label="评论内容"]').element)
+    expect(wrapper.get('[aria-label="Comment"]').element)
       .toHaveProperty('value', 'Unsaved edit');
-    expect(wrapper.find('[aria-label="评论草稿面板"]').exists()).toBe(false);
-    await wrapper.get('[aria-label="取消评论"]').trigger('click');
-    await wrapper.get('[aria-label="评论草稿"]').trigger('click');
+    expect(wrapper.find('[aria-label="Comment drafts panel"]').exists()).toBe(false);
+    await wrapper.get('[aria-label="Cancel comment"]').trigger('click');
+    await wrapper.get('[aria-label="Comment drafts"]').trigger('click');
     expect(wrapper.get('.comment-body').text()).toBe('Saved question');
   });
 
@@ -163,29 +163,29 @@ describe('Collecting and mock-delivering comments across file diffs', () => {
     await flushPromises();
     wrapper.getComponent({ name: 'DiffView' }).vm.$emit('commentSelection', selection);
     await flushPromises();
-    await wrapper.get('[aria-label="评论内容"]').setValue('First question');
-    await wrapper.get('[aria-label="评论内容"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
+    await wrapper.get('[aria-label="Comment"]').setValue('First question');
+    await wrapper.get('[aria-label="Comment"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
     await wrapper.get('[data-next-file]').trigger('click');
     wrapper.getComponent({ name: 'DiffView' }).vm.$emit('commentSelection', selection);
     await flushPromises();
-    await wrapper.get('[aria-label="评论内容"]').setValue('Second question');
-    await wrapper.get('[aria-label="评论内容"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
+    await wrapper.get('[aria-label="Comment"]').setValue('Second question');
+    await wrapper.get('[aria-label="Comment"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
     expect(review.current?.comments.map((item) => item.quote.source.path))
       .toEqual(['alpha.ts', 'beta.ts']);
     expect(log).not.toHaveBeenCalled();
-    await wrapper.get('[aria-label="评论草稿"]').trigger('click');
-    await wrapper.findAll('[aria-label="编辑评论"]')[0].trigger('click');
+    await wrapper.get('[aria-label="Comment drafts"]').trigger('click');
+    await wrapper.findAll('[aria-label="Edit comment"]')[0].trigger('click');
     expect(wrapper.find('dialog').exists()).toBe(true);
-    expect(wrapper.find('[aria-label="评论草稿面板"]').exists()).toBe(true);
-    await wrapper.get('[aria-label="评论内容"]').setValue('Updated first question');
-    await wrapper.get('[aria-label="评论内容"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
-    await wrapper.findAll('[aria-label="定位评论代码"]')[0].trigger('click');
+    expect(wrapper.find('[aria-label="Comment drafts panel"]').exists()).toBe(true);
+    await wrapper.get('[aria-label="Comment"]').setValue('Updated first question');
+    await wrapper.get('[aria-label="Comment"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
+    await wrapper.findAll('[aria-label="Locate quoted code"]')[0].trigger('click');
     await flushPromises();
     expect(wrapper.getComponent(GitFileDiff).props('path')).toBe('alpha.ts');
     expect(wrapper.getComponent({ name: 'DiffView' }).props('focusRequest').selection)
       .toEqual(selection);
-    await wrapper.get('[aria-label="评论总说明"]').setValue('Please review both changes');
-    await wrapper.get('[aria-label="模拟目标会话"]').setValue('demo-target');
+    await wrapper.get('[aria-label="Summary"]').setValue('Please review both changes');
+    await wrapper.get('[aria-label="Simulated target thread"]').setValue('demo-target');
     await wrapper.get('.delivery-actions button').trigger('click');
     expect(log).toHaveBeenCalledTimes(1);
     const batch = review.current!.lastBatch!;
@@ -193,7 +193,7 @@ describe('Collecting and mock-delivering comments across file diffs', () => {
       .toEqual(['Updated first question', 'Second question']);
     expect(batch.summary).toBe('Please review both changes');
     expect(batch.target.threadId).toBe('demo-target');
-    expect(wrapper.text()).toContain('已模拟投递 2 条评论');
+    expect(wrapper.text()).toContain('Simulated delivery: 2 comments');
     expect(review.count).toBe(0);
   });
 
@@ -204,13 +204,13 @@ describe('Collecting and mock-delivering comments across file diffs', () => {
     await flushPromises();
     wrapper.getComponent({ name: 'DiffView' }).vm.$emit('commentSelection', selection);
     await flushPromises();
-    await wrapper.get('[aria-label="评论内容"]').setValue('Question on old content');
-    await wrapper.get('[aria-label="评论内容"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
+    await wrapper.get('[aria-label="Comment"]').setValue('Question on old content');
+    await wrapper.get('[aria-label="Comment"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
     await wrapper.setProps({ currentDiff: { original: 'before();', modified: 'newer();' } });
-    await wrapper.get('[aria-label="评论草稿"]').trigger('click');
-    await wrapper.get('[aria-label="定位评论代码"]').trigger('click');
+    await wrapper.get('[aria-label="Comment drafts"]').trigger('click');
+    await wrapper.get('[aria-label="Locate quoted code"]').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('引用内容已变化');
+    expect(wrapper.text()).toContain('Quoted code has changed');
     expect(wrapper.getComponent({ name: 'DiffView' }).props('annotations')).toEqual([]);
     expect(wrapper.getComponent({ name: 'DiffView' }).props('focusRequest')).toBeUndefined();
     expect(review.current?.comments[0].quote.selection.modified.text).toBe('after();');

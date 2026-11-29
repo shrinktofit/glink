@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import { RouteName } from '../router.js';
+
+const { t } = useI18n();
 </script>
 <template>
   <main class="not-found ws-panel">
-    <h1>页面不存在</h1>
+    <h1>{{ t('app.pageNotFound') }}</h1>
     <router-link
       class="ws-button"
       :to="{ name: RouteName.starter }"
-    >返回开始页面</router-link>
+    >{{ t('app.backToStart') }}</router-link>
   </main>
 </template>
 <style scoped lang="less">

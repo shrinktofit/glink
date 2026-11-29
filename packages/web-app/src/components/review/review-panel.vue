@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, ref, watch } from 'vue';
 import { useReviewStore } from '../../review/review-store.js';
 import type { ReviewComment } from '../../review/review-types.js';
 import ReviewQuoteView from './review-quote.vue';
+
+const { t } = useI18n();
 
 const review = useReviewStore();
 const showLast = ref(false);
@@ -53,13 +56,13 @@ function restore() {
 <template>
   <aside
     class="review-panel workspace-theme ws-panel"
-    aria-label="评论草稿面板"
+    :aria-label="t('review.panel')"
   >
     <header class="panel-header">
-      <h2>评论草稿 <span>{{ review.count }}</span></h2>
+      <h2>{{ t('review.drafts') }} <span>{{ review.count }}</span></h2>
       <button
         class="ws-icon"
-        aria-label="关闭评论草稿"
+        :aria-label="t('review.closePanel')"
         @click="review.panelOpen = false"
       >
         ×
@@ -68,19 +71,19 @@ function restore() {
     <nav
       v-if="lastBatch"
       class="review-tabs"
-      aria-label="评论批次"
+      :aria-label="t('review.batches')"
     >
       <button
         :class="{ active: !showLast }"
         @click="showLast = false"
       >
-        当前草稿
+        {{ t('review.currentDraft') }}
       </button>
       <button
         :class="{ active: showLast }"
         @click="showLast = true"
       >
-        最近模拟投递
+        {{ t('review.lastDelivery') }}
       </button>
     </nav>
     <div
@@ -88,21 +91,21 @@ function restore() {
       class="delivery-status"
       role="status"
     >
-      <strong>已模拟投递 {{ lastBatch.comments.length }} 条评论</strong>
-      <span>内容已输出到控制台</span>
+      <strong>{{ t('review.deliveredCount', lastBatch.comments.length) }}</strong>
+      <span>{{ t('review.consoleOutput') }}</span>
       <button
         class="ws-button"
         :disabled="!!review.count || !!draft?.composer || !!draft?.summary.trim()"
         @click="restore"
       >
-        重新编辑这一批
+        {{ t('review.editBatch') }}
       </button>
     </div>
     <div class="review-scroll">
       <div
         v-if="!comments.length && !draft?.composer && !showLast"
         class="review-empty"
-        aria-label="暂无评论"
+        :aria-label="t('review.noComments')"
       >
         <svg
           viewBox="0 0 48 48"
@@ -144,17 +147,17 @@ function restore() {
             >
               <button
                 class="ws-icon"
-                aria-label="编辑评论"
+                :aria-label="t('review.editComment')"
                 @click="review.editComment(scope, comment.id)"
               >
-                编辑
+                {{ t('common.edit') }}
               </button>
               <button
                 class="ws-icon"
-                aria-label="删除评论"
+                :aria-label="t('review.deleteComment')"
                 @click="review.removeComment(scope, comment.id)"
               >
-                删除
+                {{ t('common.delete') }}
               </button>
             </div>
           </div>
@@ -172,7 +175,7 @@ function restore() {
         v-if="showLast && lastBatch?.summary"
         class="sent-summary"
       >
-        <h3>总说明</h3>
+        <h3>{{ t('review.summary') }}</h3>
         <p>{{ lastBatch.summary }}</p>
       </section>
     </div>
@@ -181,20 +184,20 @@ function restore() {
       class="delivery-form"
     >
       <label>
-        <span>总说明 <small>可选</small></span>
+        <span>{{ t('review.summary') }} <small>{{ t('common.optional') }}</small></span>
         <textarea
-          aria-label="评论总说明"
+          :aria-label="t('review.summary')"
           rows="2"
           :value="draft?.summary ?? ''"
           @input="review.setSummary(scope, ($event.target as HTMLTextAreaElement).value)"
         />
       </label>
       <label>
-        <span>投递目标 <small>模拟连接 · T3</small></span>
+        <span>{{ t('review.target') }} <small>{{ t('review.mockConnection') }}</small></span>
         <input
-          aria-label="模拟目标会话"
+          :aria-label="t('review.targetThread')"
           :value="draft?.targetThreadId ?? 'demo-thread'"
-          placeholder="会话标识"
+          :placeholder="t('review.threadId')"
           @input="review.setTarget(scope, ($event.target as HTMLInputElement).value)"
         >
       </label>
@@ -203,17 +206,17 @@ function restore() {
         class="storage-error"
         role="alert"
       >
-        草稿未能保存到浏览器：{{ review.storageError }}
+        {{ t('review.storageError') }}{{ review.storageError }}
       </p>
       <div class="delivery-actions">
-        <span>本地草稿</span>
+        <span>{{ t('review.localDraft') }}</span>
         <button
           class="ws-button primary"
           :disabled="!review.count || (!!draft?.composer && !draft.composer.body.trim())
             || !(draft?.targetThreadId ?? 'demo-thread').trim()"
           @click="deliver"
         >
-          模拟投递 {{ review.count }} 条评论
+          {{ t('review.deliverCount', review.count) }}
         </button>
       </div>
     </footer>
@@ -225,7 +228,7 @@ function restore() {
         class="ws-button primary"
         @click="showLast = false"
       >
-        继续添加评论
+        {{ t('review.keepAdding') }}
       </button>
     </footer>
   </aside>

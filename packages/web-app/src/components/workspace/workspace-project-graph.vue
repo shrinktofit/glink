@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import {
   WorkspaceConnectionKind,
   type WorkspaceDocument,
   type WorkspaceProjectStatus,
 } from '@glink/protocol/workspace';
+
+const { t } = useI18n();
 const props = defineProps<{ workspace: WorkspaceDocument;
   selected: readonly string[];
   statuses: WorkspaceProjectStatus[]; }>();
@@ -22,9 +25,9 @@ function liveState(id: string) {
     return '…';
   }
   if (status.error) {
-    return 'Unavailable';
+    return t('common.unavailable');
   }
-  return status.staged.length || status.unstaged.length ? '● Not clean' : '○ Clean';
+  return status.staged.length || status.unstaged.length ? `● ${t('git.notClean')}` : `○ ${t('git.clean')}`;
 }
 
 const layout = computed(() => {
@@ -55,7 +58,7 @@ function edgePath(from: string, to: string) {
 <template>
   <section
     class="graph-scroll"
-    aria-label="Project Graph"
+    :aria-label="t('workspace.graph')"
   >
     <div
       class="graph-canvas"
@@ -91,7 +94,8 @@ function edgePath(from: string, to: string) {
       >
         <button
           class="node-pick"
-          :title="`${node.worktreePath}\n${node.enabled ? '已启用' : '已停用'}`"
+          :title="`${node.worktreePath}\n${
+            node.enabled ? t('workspace.enabled') : t('workspace.disabled')}`"
           :aria-pressed="selected.includes(node.id)"
           @click="emit('select', node.id, $event)"
         >
@@ -101,11 +105,11 @@ function edgePath(from: string, to: string) {
             node.binding.revision.replace(/^refs\/(heads|remotes|tags)\//, '').slice(0, 28)
           }}</span>
           <small :class="{ settled: node.settled }">{{
-            node.settled ? '✓ Settled' : '○ Unsettled'
+            node.settled ? `✓ ${t('workspace.settled')}` : `○ ${t('workspace.unsettled')}`
           }}</small>
         </button><button
           class="edit ws-icon"
-          :aria-label="`编辑 ${node.name}`"
+          :aria-label="t('workspace.editNamedProject', { name: node.name })"
           @click="emit('edit', node.id)"
         >
           ⋯

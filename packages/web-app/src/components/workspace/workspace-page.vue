@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import {
   computed,
   inject,
@@ -41,6 +42,8 @@ import WorkspaceCommitDetail from './workspace-commit-detail.vue';
 import WorkspaceHistory from './workspace-history.vue';
 import { provideReviewScope } from '../../review/review-scope.js';
 import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types.js';
+
+const { t } = useI18n();
 const workspace = defineModel<WorkspaceDocument>({ required: true });
 const app = inject(appKey)!;
 const service = app.workspaceService;
@@ -65,7 +68,7 @@ const selectedProjectSet = computed(() => new Set(selectedProjectIds.value));
 const grouped = computed(() => selectedProjectIds.value.length > 1);
 const scopeName = computed(() => {
   if (!selectedProjectIds.value.length) {
-    return 'No projects selected';
+    return t('workspace.noProjectsSelected');
   }
   if (!grouped.value) {
     return workspace.value.projects.find(
@@ -73,8 +76,8 @@ const scopeName = computed(() => {
     )?.name;
   }
   return selectedProjectIds.value.length === workspace.value.projects.length
-    ? 'All projects'
-    : `${selectedProjectIds.value.length} projects`;
+    ? t('workspace.allProjects')
+    : t('workspace.projectCount', selectedProjectIds.value.length);
 });
 const visibleCommits = computed(() =>
   commits.value.filter((commit) => selectedProjectSet.value.has(commit.projectId)),
@@ -124,7 +127,7 @@ provideReviewScope(computed(() => ({
 })), ({ source }) => {
   const project = workspace.value.projects.find((item) => item.id === source.projectId);
   if (!project) {
-    error.value = '该评论对应的 Project 已不在当前工作区，代码快照仍保留在评论中。';
+    error.value = t('workspace.missingCommentProject');
     return;
   }
   if (!selectedProjectSet.value.has(project.id)) {
@@ -378,7 +381,7 @@ async function refreshRelatedStatuses(updates: readonly WorkspaceChangesSnapshot
     }
   } catch (cause: unknown) {
     if (!controller.signal.aborted) {
-      error.value = [error.value, `关联项目状态刷新失败：${String(cause)}`]
+      error.value = [error.value, t('workspace.refreshRelatedFailed', { error: String(cause) })]
         .filter(Boolean).join('\n');
     }
   }
@@ -554,7 +557,7 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
         staleMetadataIds.add(state.projectId);
       }
       const baseAmendBlockedReason = metadataStale
-        ? '等待有效的项目状态。'
+        ? t('workspace.waitingStatus')
         : previous.baseAmendBlockedReason;
       headChanged ||= previous?.head !== state.head;
       return {
@@ -609,7 +612,7 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
             indexFingerprint: 'unavailable',
             error: String(refreshError),
           })));
-          error.value += `\n目标项目状态刷新失败：${String(refreshError)}`;
+          error.value += `\n${t('workspace.refreshTargetFailed', { error: String(refreshError) })}`;
         }
       }
     }
@@ -696,18 +699,18 @@ onUnmounted(() => {
           :class="{ active: tab === WorkspaceTab.local }"
           @click="tab = WorkspaceTab.local"
         >
-          Local Changes
+          {{ t('git.localChanges') }}
         </button><button
           :class="{ active: tab === WorkspaceTab.history }"
           @click="tab = WorkspaceTab.history"
         >
-          All Commits
+          {{ t('git.allCommits') }}
         </button><span class="scope muted">{{
-          tab === WorkspaceTab.local ? scopeName : `${scopeName} · Base → HEAD · 500 max`
+          tab === WorkspaceTab.local ? scopeName : t('workspace.historyScope', { scope: scopeName })
         }}</span><button
           class="ws-icon"
           :disabled="busy || loading || historyLoading"
-          aria-label="刷新工作区"
+          :aria-label="t('workspace.refresh')"
           @click="refresh"
         >
           {{ loading || historyLoading ? '…' : '↻' }}
@@ -725,7 +728,9 @@ onUnmounted(() => {
         class="commit-result"
         role="status"
       >
-        <span>{{ result.committed.length }} committed · {{ result.skipped.length }} skipped</span>
+        <span>{{ t('workspace.commitResult', {
+          committed: result.committed.length, skipped: result.skipped.length,
+        }) }}</span>
         <p
           v-if="result.failed"
           class="ws-error"
@@ -737,7 +742,7 @@ onUnmounted(() => {
         </p>
         <button
           class="ws-icon"
-          aria-label="关闭提交结果"
+          :aria-label="t('workspace.closeCommitResult')"
           @click="result = undefined"
         >
           ×
@@ -805,7 +810,7 @@ onUnmounted(() => {
                 class="empty-editor"
               >
                 <span>◇</span>
-                <p>选择文件查看修改</p>
+                <p>{{ t('workspace.selectFile') }}</p>
               </div>
             </div>
             <workspace-commit-form
@@ -833,7 +838,7 @@ onUnmounted(() => {
         >
           <details>
             <summary class="muted">
-              {{ visibleHistoryErrors.length }} 个 Project 无法读取历史
+              {{ t('workspace.historyErrorCount', visibleHistoryErrors.length) }}
             </summary>
             <p
               v-for="entry in visibleHistoryErrors"
@@ -871,7 +876,7 @@ onUnmounted(() => {
               v-else
               class="ws-empty"
             >
-              选择一个提交
+              {{ t('workspace.selectCommit') }}
             </div>
           </template>
         </split-pane>
@@ -882,7 +887,7 @@ onUnmounted(() => {
       class="graph-drawer ws-panel"
     >
       <header>
-        <strong>Project Graph</strong>
+        <strong>{{ t('workspace.graph') }}</strong>
       </header>
       <workspace-project-graph
         :workspace="workspace"

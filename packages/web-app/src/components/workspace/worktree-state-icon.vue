@@ -8,14 +8,18 @@ export enum WorktreeState {
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+const { t } = useI18n();
 defineProps<{ state: WorktreeState }>();
 
-const labels: Record<WorktreeState, string> = {
-  [WorktreeState.loading]: '正在读取工作树状态',
-  [WorktreeState.clean]: 'Clean',
-  [WorktreeState.modified]: '有未提交修改',
-  [WorktreeState.unavailable]: '工作树状态不可用',
-};
+const labels = computed<Record<WorktreeState, string>>(() => ({
+  [WorktreeState.loading]: t('git.readingStatus'),
+  [WorktreeState.clean]: t('git.clean'),
+  [WorktreeState.modified]: t('git.uncommittedChanges'),
+  [WorktreeState.unavailable]: t('git.statusUnavailable'),
+}));
 </script>
 
 <template>

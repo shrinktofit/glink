@@ -1,5 +1,5 @@
 import { editor, Range, type IDisposable } from 'monaco-editor/editor';
-import { GitIndexAction, type GitDiffHunk, type GitLineRange } from '@glink/protocol/git';
+import type { GitDiffHunk, GitLineRange } from '@glink/protocol/git';
 import { selectDiffLines } from '@glink/utils/select-diff-lines';
 
 interface HunkOutline {
@@ -18,6 +18,7 @@ export class DiffIndexWidget implements IDisposable {
     applySelection: (ranges: GitLineRange[]) => void,
   ) {
     this._editor = diffEditor;
+    this._applySelection = applySelection;
     for (const original of [true, false]) {
       const codeEditor = original ? diffEditor.getOriginalEditor() : diffEditor.getModifiedEditor();
       const node = document.createElement('div');
@@ -82,22 +83,6 @@ export class DiffIndexWidget implements IDisposable {
     );
     this._selectionEnabled = diffEditor.getModifiedEditor()
       .createContextKey('glinkIndexSelectionEnabled', false);
-    this._indexAction = diffEditor.getModifiedEditor()
-      .createContextKey<GitIndexAction | undefined>('glinkIndexAction', undefined);
-    for (const action of [GitIndexAction.stage, GitIndexAction.unstage]) {
-      this._disposables.push(diffEditor.getModifiedEditor().addAction({
-        id: `glink.${action}-selection`,
-        label: action === GitIndexAction.stage ? '暂存所选行' : '取消暂存所选行',
-        precondition: `glinkIndexSelectionEnabled && glinkIndexAction == ${action} && editorHasSelection`,
-        contextMenuGroupId: 'navigation',
-        contextMenuOrder: 0,
-        run: () => {
-          if (!this._disabled && this._ranges.length) {
-            applySelection(this._ranges);
-          }
-        },
-      }));
-    }
     this._button.className = 'diff-hunk-action';
     this._button.type = 'button';
     this._button.addEventListener('mousedown', (event) => {
@@ -120,7 +105,7 @@ export class DiffIndexWidget implements IDisposable {
     hunks: readonly GitDiffHunk[],
     changes: readonly GitDiffHunk[],
     label: string | undefined,
-    action: GitIndexAction | undefined,
+    selectionLabel: string | undefined,
     disabled: boolean,
   ) {
     if (this._hunks !== hunks) {
@@ -129,16 +114,31 @@ export class DiffIndexWidget implements IDisposable {
     }
     this._changes = changes;
     this._label = label;
-    this._selectionLabel = action
-      ? action === GitIndexAction.stage ? '暂存所选行' : '取消暂存所选行'
-      : undefined;
-    this._indexAction.set(action);
+    if (this._selectionLabel !== selectionLabel) {
+      this._selectionLabel = selectionLabel;
+      this._menuAction?.dispose();
+      this._menuAction = selectionLabel
+        ? this._editor.getModifiedEditor().addAction({
+          id: 'glink.index-selection',
+          label: selectionLabel,
+          precondition: 'glinkIndexSelectionEnabled && editorHasSelection',
+          contextMenuGroupId: 'navigation',
+          contextMenuOrder: 0,
+          run: () => {
+            if (!this._disabled && this._ranges.length) {
+              this._applySelection(this._ranges);
+            }
+          },
+        })
+        : undefined;
+    }
     this._disabled = disabled;
     this._updateSelection();
   }
 
   dispose() {
     this._events.abort();
+    this._menuAction?.dispose();
     this._disposables.forEach((disposable) => disposable.dispose());
     for (const outline of this._outlines) {
       outline.codeEditor.removeOverlayWidget(outline.widget);
@@ -151,7 +151,8 @@ export class DiffIndexWidget implements IDisposable {
   private readonly _events = new AbortController();
   private readonly _editor: editor.IStandaloneDiffEditor;
   private readonly _selectionEnabled: editor.IContextKey<boolean>;
-  private readonly _indexAction: editor.IContextKey<GitIndexAction | undefined>;
+  private readonly _applySelection: (ranges: GitLineRange[]) => void;
+  private _menuAction?: IDisposable;
   private readonly _button = document.createElement('button');
   private _hunks: readonly GitDiffHunk[] = [];
   private _selected?: number;

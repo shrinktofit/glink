@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { defineAsyncComponent, inject, onWatcherCleanup, ref, watch } from 'vue';
 import type { GitCommitTreeEntry, GitCommitFileResponse } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import FileTree from '../file-tree.vue';
 import SplitPane from '../split-pane.vue';
+
+const { t } = useI18n();
 const props = defineProps<{ sha: string }>();
 const repo = inject(gitRepoServiceKey)!;
 const CodeView = defineAsyncComponent(() => import('../code-view.vue'));
@@ -65,7 +68,7 @@ watch([() => props.sha, selected], async ([sha, path]) => {
   <split-pane
     v-model="columns"
     class="commit-snapshot"
-    aria-label="Commit snapshot"
+    :aria-label="t('git.commitSnapshot')"
   >
     <template #first>
       <div class="tree-scroll">
@@ -81,27 +84,27 @@ watch([() => props.sha, selected], async ([sha, path]) => {
           class="status"
           role="status"
         >
-          Loading…
+          {{ t('common.loading') }}
         </p>
         <file-tree
           v-else
           v-model="selected"
           :items="files"
           :default-expanded="false"
-          aria-label="All commit files"
+          :aria-label="t('git.allCommitFiles')"
         />
         <p
           v-if="!loading && !treeError && !files.length"
           class="status"
         >
-          No files
+          {{ t('git.noFiles') }}
         </p>
       </div>
     </template>
     <template #second>
       <section
         class="snapshot-file"
-        aria-label="Commit file content"
+        :aria-label="t('git.commitFileContent')"
       >
         <header
           v-if="selected"
@@ -120,7 +123,7 @@ watch([() => props.sha, selected], async ([sha, path]) => {
           v-else-if="content?.binary"
           class="status"
         >
-          Binary file
+          {{ t('git.binaryFile') }}
         </p>
         <code-view
           v-else-if="content"
@@ -131,7 +134,7 @@ watch([() => props.sha, selected], async ([sha, path]) => {
           class="status"
           role="status"
         >
-          Loading…
+          {{ t('common.loading') }}
         </p>
       </section>
     </template>

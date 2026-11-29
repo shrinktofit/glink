@@ -53,7 +53,7 @@ describe('Branch deletion confirmation and repository context menu', () => {
     expect(remove).not.toHaveBeenCalled();
     await flushPromises();
     expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(false);
-    expect(wrapper.get('h2').text()).toBe('删除本地分支「feature/topic」');
+    expect(wrapper.get('h2').text()).toBe('Delete local branch “feature/topic”');
     expect(wrapper.text()).not.toContain('C:/fixture');
     expect(wrapper.text()).not.toContain(safePlan.commit);
     expect(wrapper.text()).not.toContain('检查 Git 安全删除条件');
@@ -233,7 +233,7 @@ describe('Branch deletion confirmation and repository context menu', () => {
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
     await wrapper.get('[title="feature/topic"]').trigger('contextmenu');
     const remove = wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '删除分支…')!;
+      .find((item) => item.text() === 'Delete branch…')!;
     expect(remove).toBeDefined();
     await remove.trigger('click');
     expect(wrapper.emitted('deleteBranch')).toEqual([['feature/topic']]);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
 import type { FileDiffResponse, GitCommitDetail } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
@@ -14,6 +15,8 @@ import {
   reviewScopeKey,
   type ReviewSource,
 } from '../../review/review-types.js';
+
+const { t } = useI18n();
 
 const props = defineProps<{ sha?: string; projectId?: string; projectName?: string }>();
 const repo = inject(gitRepoServiceKey);
@@ -101,7 +104,7 @@ watch([detail, selectedPath], async ([commit, path]) => {
 <template>
   <section
     class="commit-detail"
-    aria-label="Commit detail"
+    :aria-label="t('git.commitDetail')"
   >
     <v-tabs
       v-model="tab"
@@ -109,13 +112,13 @@ watch([detail, selectedPath], async ([commit, path]) => {
       class="detail-tabs"
     >
       <v-tab :value="DetailTab.commit">
-        Commit
+        {{ t('git.commit') }}
       </v-tab>
       <v-tab :value="DetailTab.changes">
-        Changes
+        {{ t('git.changes') }}
       </v-tab>
       <v-tab :value="DetailTab.files">
-        Files
+        {{ t('git.files') }}
       </v-tab>
     </v-tabs>
     <p
@@ -150,13 +153,13 @@ watch([detail, selectedPath], async ([commit, path]) => {
                 v-model="selectedPath"
                 :items="detail.files"
                 :repo-path="repo.repoPath"
-                aria-label="Commit files"
+                :aria-label="t('git.commitFiles')"
               />
               <p
                 v-if="!detail.files.length"
                 class="status"
               >
-                No file changes
+                {{ t('git.noFileChanges') }}
               </p>
             </div>
           </template>
@@ -177,7 +180,7 @@ watch([detail, selectedPath], async ([commit, path]) => {
       class="status"
       role="status"
     >
-      Loading…
+      {{ t('common.loading') }}
     </p>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { GitDiffType, GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import { computed, ref, watch } from 'vue';
 import FileTree from './file-tree.vue';
@@ -8,6 +9,8 @@ import type { GitChangeGroup } from '../git/git-change-group.js';
 import type { GitIndexBatch } from '../git/git-index-target.js';
 import { planGitIndexSelection } from '../git/git-index-plan.js';
 import GitFileContextMenu from './git/git-file-context-menu.vue';
+
+const { t } = useI18n();
 defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<{
@@ -111,16 +114,22 @@ function openMenu(
   };
 }
 
-const markers: Record<GitDiffType, { icon: string; label: string; color: string }> = {
-  [GitDiffType.added]: { icon: '+', label: 'Added', color: 'var(--added)' },
-  [GitDiffType.untracked]: { icon: '+', label: 'Untracked', color: 'var(--added)' },
-  [GitDiffType.deleted]: { icon: '−', label: 'Deleted', color: 'var(--deleted)' },
-  [GitDiffType.modified]: { icon: 'M', label: 'Modified', color: 'var(--modified)' },
-  [GitDiffType.renamed]: { icon: 'M', label: 'Renamed', color: 'var(--accent)' },
-  [GitDiffType.copied]: { icon: '+', label: 'Copied', color: 'var(--added)' },
-  [GitDiffType.typeChanged]: { icon: 'M', label: 'Type changed', color: 'var(--modified)' },
-  [GitDiffType.unmerged]: { icon: '!', label: 'Conflict', color: 'var(--deleted)' },
-};
+interface ChangeMarker {
+  icon: string;
+  label: string;
+  color: string;
+}
+
+const markers = computed<Record<GitDiffType, ChangeMarker>>(() => ({
+  [GitDiffType.added]: { icon: '+', label: t('git.added'), color: 'var(--added)' },
+  [GitDiffType.untracked]: { icon: '+', label: t('git.untracked'), color: 'var(--added)' },
+  [GitDiffType.deleted]: { icon: '−', label: t('git.deleted'), color: 'var(--deleted)' },
+  [GitDiffType.modified]: { icon: 'M', label: t('git.modified'), color: 'var(--modified)' },
+  [GitDiffType.renamed]: { icon: 'M', label: t('git.renamed'), color: 'var(--accent)' },
+  [GitDiffType.copied]: { icon: '+', label: t('git.copied'), color: 'var(--added)' },
+  [GitDiffType.typeChanged]: { icon: 'M', label: t('git.typeChanged'), color: 'var(--modified)' },
+  [GitDiffType.unmerged]: { icon: '!', label: t('git.conflict'), color: 'var(--deleted)' },
+}));
 </script>
 
 <template>

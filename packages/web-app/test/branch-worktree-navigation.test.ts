@@ -55,7 +55,7 @@ describe('Opening a worktree that has a branch checked out', () => {
     /// @expect Open the first one and dismiss the menu without emitting a deletion request.
     const wrapper = await openSidebar();
     const open = wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '打开检出工作树')!;
+      .find((item) => item.text() === 'Open checked-out worktree')!;
     expect(open).toBeDefined();
     await open.trigger('click');
     expect(wrapper.emitted('openRepository')).toEqual([['C:/main']]);
@@ -68,10 +68,10 @@ describe('Opening a worktree that has a branch checked out', () => {
     /// @expect There is no open action, while deletion remains available.
     const wrapper = await openSidebar([]);
     const items = wrapper.findAll('[role="menuitem"]');
-    const open = items.find((item) => item.text() === '打开检出工作树')!;
+    const open = items.find((item) => item.text() === 'Open checked-out worktree')!;
     expect(open).toBeUndefined();
     expect(wrapper.emitted('openRepository')).toBeUndefined();
-    const remove = items.find((item) => item.text() === '删除分支…')!;
+    const remove = items.find((item) => item.text() === 'Delete branch…')!;
     expect(remove.attributes('disabled')).toBeUndefined();
   });
 
@@ -83,7 +83,7 @@ describe('Opening a worktree that has a branch checked out', () => {
       { ...worktrees[1], locked: true },
     ]);
     await wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '打开检出工作树')!.trigger('click');
+      .find((item) => item.text() === 'Open checked-out worktree')!.trigger('click');
     expect(wrapper.emitted('openRepository')).toEqual([['C:/linked']]);
   });
 
@@ -127,7 +127,7 @@ describe('Opening a worktree that has a branch checked out', () => {
     await wrapper.get('button[aria-haspopup="menu"]').trigger('click');
     await flushPromises();
     await wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '打开检出工作树')!.trigger('click');
+      .find((item) => item.text() === 'Open checked-out worktree')!.trigger('click');
     expect(wrapper.emitted('openWorktree')).toEqual([['C:/main']]);
     expect(wrapper.emitted('deleteBranch')).toBeUndefined();
   });

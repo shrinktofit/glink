@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 import type { GitReferenceOption } from '@glink/protocol/git';
+
+const { t } = useI18n();
 const props = defineProps<{
   references: readonly GitReferenceOption[];
   label: string;
@@ -153,7 +156,7 @@ function keydown(event: KeyboardEvent) {
       </svg>
       <span :title="selected">{{
         references.find((reference) => reference.ref === selected)?.name
-          || selected.replace(/^refs\/(heads|remotes|tags)\//, '') || '选择引用'
+          || selected.replace(/^refs\/(heads|remotes|tags)\//, '') || t('git.selectRef')
       }}</span><span
         class="arrow"
         aria-hidden="true"
@@ -168,11 +171,11 @@ function keydown(event: KeyboardEvent) {
         v-model="search"
         type="search"
         role="combobox"
-        :aria-label="`${label}搜索`"
+        :aria-label="t('git.searchLabel', { label })"
         :aria-controls="id"
         aria-expanded="true"
         :aria-activedescendant="`${id}-${active}`"
-        placeholder="Search refs…"
+        :placeholder="t('git.searchRefs')"
         autocomplete="off"
       >
       <div
@@ -195,13 +198,13 @@ function keydown(event: KeyboardEvent) {
           @click="pick(reference)"
         >
           <span class="reference-name">{{ reference.name }}</span>
-          <small v-if="reference.current">current</small>
+          <small v-if="reference.current">{{ t('git.current') }}</small>
         </button>
         <p
           v-if="!filtered.length"
           class="muted"
         >
-          没有匹配的引用
+          {{ t('git.noMatchingRefs') }}
         </p>
       </div>
     </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import {
   branchDeletionChecks,
@@ -8,6 +9,8 @@ import {
 } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import PreflightChecks from '../preflight-checks.vue';
+
+const { t } = useI18n();
 
 const props = defineProps<{ branch: string }>();
 const emit = defineEmits<{ close: []; deleted: [] }>();
@@ -21,6 +24,7 @@ const error = ref('');
 let controller: AbortController | undefined;
 const checks = computed(() => branchDeletionChecks.map((check) => ({
   ...check,
+  description: t(`branchDeletion.checks.${check.id}`),
   state: PreflightState.pending,
   ...progress.value.find((update) => update.id === check.id),
 })));
@@ -107,7 +111,7 @@ onUnmounted(() => controller?.abort());
     @cancel="working ? $event.preventDefault() : emit('close')"
   >
     <h2 id="delete-branch-title">
-      删除本地分支「{{ branch }}」
+      {{ t('branchDeletion.title', { branch }) }}
     </h2>
     <preflight-checks :checks="checks" />
     <p
@@ -120,13 +124,13 @@ onUnmounted(() => controller?.abort());
         :size="16"
         :width="2"
       />
-      正在重新验证并删除分支…
+      {{ t('branchDeletion.working') }}
     </p>
     <p
       v-if="plan?.token"
       class="muted"
     >
-      仅删除本地分支，保留工作树、文件和远程分支。
+      {{ t('branchDeletion.scope') }}
     </p>
     <p
       v-if="error"
@@ -142,7 +146,7 @@ onUnmounted(() => controller?.abort());
         :disabled="working"
         @click="emit('close')"
       >
-        取消
+        {{ t('common.cancel') }}
       </button>
       <button
         type="button"
@@ -150,7 +154,7 @@ onUnmounted(() => controller?.abort());
         :disabled="loading || working"
         @click="prepare"
       >
-        重新检查
+        {{ t('common.recheck') }}
       </button>
       <button
         type="button"
@@ -158,7 +162,7 @@ onUnmounted(() => controller?.abort());
         :disabled="!canDelete"
         @click="remove"
       >
-        确认删除
+        {{ t('common.confirmDelete') }}
       </button>
     </footer>
   </dialog>

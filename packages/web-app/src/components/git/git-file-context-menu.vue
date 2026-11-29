@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { GitIndexAction } from '@glink/protocol/git';
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { copyText } from '../../copy-text.js';
+
+const { t } = useI18n();
 const props = defineProps<{
   paths: ReadonlyArray<{ path: string; repoPath: string }>;
   x: number;
@@ -71,7 +74,7 @@ function navigate(event: KeyboardEvent) {
     class="git-file-menu command-menu"
     popover="auto"
     role="menu"
-    aria-label="文件操作"
+    :aria-label="t('git.fileActions')"
     :style="position"
     @toggle="$event.newState === 'closed' && emit('close')"
     @keydown="navigate"
@@ -83,7 +86,7 @@ function navigate(event: KeyboardEvent) {
         :aria-disabled="indexDisabled || undefined"
         @click="!indexDisabled && emit('index')"
       >
-        {{ indexAction === GitIndexAction.stage ? '暂存' : '取消暂存' }}
+        {{ indexAction === GitIndexAction.stage ? t('git.stage') : t('git.unstage') }}
       </button>
       <hr role="separator">
     </template>
@@ -91,13 +94,13 @@ function navigate(event: KeyboardEvent) {
       role="menuitem"
       @click="copy(false)"
     >
-      复制路径
+      {{ t('git.copyPath') }}
     </button>
     <button
       role="menuitem"
       @click="copy(true)"
     >
-      复制绝对路径
+      {{ t('git.copyAbsolutePath') }}
     </button>
     <p
       v-if="error"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, nextTick, ref, useTemplateRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { appKey } from '../../app-context.js';
@@ -17,6 +18,8 @@ import WorktreeStateIcon, { WorktreeState } from './worktree-state-icon.vue';
 import {
   ProjectDisableConfirmationError,
 } from '../../workspace/project-disable-confirmation-error.js';
+
+const { t, locale } = useI18n();
 const props = defineProps<{
   workspace: WorkspaceDocument;
   statuses: WorkspaceProjectStatus[];
@@ -40,10 +43,11 @@ const path = ref('');
 const parent = ref('');
 const working = ref(false);
 const error = ref('');
-const projectNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const projectNameCollator = computed(() =>
+  new Intl.Collator(locale.value, { numeric: true, sensitivity: 'base' }));
 const orderedProjects = computed(() => [...props.workspace.projects].sort((left, right) =>
   Number(right.enabled) - Number(left.enabled)
-  || projectNameCollator.compare(left.name, right.name),
+  || projectNameCollator.value.compare(left.name, right.name),
 ));
 const orderedProjectIds = computed(() => orderedProjects.value.map((project) => project.id));
 const enabledProjects = computed(() =>
@@ -73,21 +77,21 @@ function state(id: string): WorktreeState {
 function projectTitle(project: WorkspaceProject) {
   const value = status(project.id);
   const clean = value?.error ?? (value
-    ? state(project.id) === WorktreeState.modified ? 'Not clean' : 'Clean'
-    : '正在读取工作树状态');
+    ? state(project.id) === WorktreeState.modified ? t('git.notClean') : t('git.clean')
+    : t('git.readingStatus'));
   const lines = [
     project.worktreePath,
-    `${clean} · ${project.settled ? 'Settled' : 'Unsettled'}`,
+    `${clean} · ${project.settled ? t('workspace.settled') : t('workspace.unsettled')}`,
   ];
   if (!project.enabled) {
-    lines.push('已停用');
+    lines.push(t('workspace.disabled'));
   }
   if (bindingChanged(project)) {
-    lines.push('实际分支／HEAD 与配置的关联不一致。');
+    lines.push(t('workspace.bindingMismatch'));
   }
   if (value && !value.error && value.baselineCommit === project.baseline?.commit
     && value.aheadCount) {
-    lines.push(`Ahead ${value.aheadCount} ${value.aheadCount === 1 ? 'commit' : 'commits'}`);
+    lines.push(t('git.ahead', value.aheadCount));
   }
   return lines.join('\n');
 }
@@ -198,7 +202,7 @@ defineExpose({ edit, menu });
     <header>
       <strong>{{ workspace.name }}</strong><button
         class="ws-icon"
-        aria-label="添加 Project"
+        :aria-label="t('workspace.addProject')"
         :disabled="busy || working"
         @click="add()"
       >
@@ -206,12 +210,12 @@ defineExpose({ edit, menu });
       </button>
     </header>
     <div class="outline-heading">
-      <span>Workspace Outline</span>
+      <span>{{ t('workspace.outline') }}</span>
       <small class="muted">{{ workspace.projects.length }}</small>
     </div>
     <div
       class="projects"
-      aria-label="Workspace outline"
+      :aria-label="t('workspace.outline')"
     >
       <div
         v-for="project in orderedProjects"
@@ -235,12 +239,12 @@ defineExpose({ edit, menu });
           <span
             class="settlement"
             :class="{ settled: project.settled }"
-            :aria-label="project.settled ? 'Settled' : 'Unsettled'"
+            :aria-label="project.settled ? t('workspace.settled') : t('workspace.unsettled')"
           >{{ project.settled ? '✓' : '○' }}</span>
         </button>
         <button
           class="ws-icon"
-          :aria-label="`编辑 ${project.name}`"
+          :aria-label="t('workspace.editNamedProject', { name: project.name })"
           :disabled="busy || working"
           @click="edit(project.id)"
         >
@@ -251,7 +255,7 @@ defineExpose({ edit, menu });
         v-if="!workspace.projects.length"
         class="ws-empty"
       >
-        添加一个 worktree
+        {{ t('workspace.addWorktree') }}
       </p>
     </div>
     <p
@@ -265,20 +269,22 @@ defineExpose({ edit, menu });
       <div class="legend-line">
         <span class="legend-item"><worktree-state-icon
           :state="WorktreeState.modified"
-        />Not clean</span>
+        />{{ t('git.notClean') }}</span>
         <span class="legend-item"><worktree-state-icon
           :state="WorktreeState.clean"
-        />Clean</span>
+        />{{ t('git.clean') }}</span>
       </div>
-      <div><span class="settled">✓</span> Settled · ○ Unsettled</div>
+      <div><span class="settled">✓</span> {{ t('workspace.settledLegend') }}</div>
     </div>
     <footer class="muted">
-      {{ enabledProjects.filter((project) => project.settled).length }} /
-      {{ enabledProjects.length }} settled
+      {{ t('workspace.settledCount', {
+        settled: enabledProjects.filter((project) => project.settled).length,
+        total: enabledProjects.length,
+      }) }}
     </footer>
     <button
       class="outline-toggle"
-      aria-label="展开关系图"
+      :aria-label="t('workspace.expandGraph')"
       :aria-expanded="expanded"
       @click="expanded = !expanded"
     >
@@ -300,7 +306,7 @@ defineExpose({ edit, menu });
           :disabled="busy || working"
           @click="add(context?.id)"
         >
-          添加 Project{{ selectedProject ? ' 为依赖' : '' }}
+          {{ t(selectedProject ? 'workspace.addDependency' : 'workspace.addProject') }}
         </button><template v-if="selectedProject">
           <hr role="separator">
           <router-link
@@ -310,14 +316,14 @@ defineExpose({ edit, menu });
               worktreePath: selectedProject.worktreePath.replaceAll('\\', '/'),
             } }"
             @click="context = undefined"
-          >打开工作树</router-link>
+          >{{ t('git.openWorktree') }}</router-link>
           <button
             v-else
             role="menuitem"
             disabled
             :title="status(selectedProject.id)?.error"
           >
-            打开工作树
+            {{ t('git.openWorktree') }}
           </button>
           <button
             role="menuitem"
@@ -327,23 +333,25 @@ defineExpose({ edit, menu });
               context = undefined;
             "
           >
-            编辑 Project
+            {{ t('workspace.editProject') }}
           </button>
           <button
             role="menuitem"
             :disabled="busy || working"
             @click="setEnabled(selectedProject, !selectedProject.enabled)"
           >
-            {{ selectedProject.enabled ? '停用 Project' : '启用 Project' }}
+            {{ selectedProject.enabled
+              ? t('workspace.disableProject') : t('workspace.enableProject') }}
           </button>
           <hr role="separator">
           <button
             role="menuitem"
             :disabled="busy || working || locked(selectedProject.id)"
-            :title="locked(selectedProject.id) ? '请先移除父 Project' : '仅移除工作区关联'"
+            :title="locked(selectedProject.id)
+              ? t('workspace.removeParentFirst') : t('workspace.removeAssociationOnly')"
             @click="remove"
           >
-            移除 Project
+            {{ t('workspace.removeProject') }}
           </button>
           <button
             role="menuitem"
@@ -354,7 +362,7 @@ defineExpose({ edit, menu });
               context = undefined;
             "
           >
-            彻底删除工作树
+            {{ t('worktreeDeletion.title') }}
           </button>
         </template>
       </div>
@@ -373,17 +381,17 @@ defineExpose({ edit, menu });
       @cancel="working && $event.preventDefault()"
     >
       <form @submit.prevent="addProject">
-        <h2>添加 Project</h2>
-        <label class="ws-field">Worktree 目录<input
+        <h2>{{ t('workspace.addProject') }}</h2>
+        <label class="ws-field">{{ t('git.worktreeDirectory') }}<input
           v-model="path"
           required
           :disabled="working"
           autofocus
-        ></label><label class="ws-field">依赖此 Project 的项目<select
+        ></label><label class="ws-field">{{ t('workspace.dependentProject') }}<select
           v-model="parent"
           :disabled="working"
         >
-          <option value="">无 · 根 Project</option>
+          <option value="">{{ t('workspace.rootProject') }}</option>
           <option
             v-for="project in workspace.projects"
             :key="project.id"
@@ -406,12 +414,12 @@ defineExpose({ edit, menu });
             :disabled="working"
             @click="addDialog!.close()"
           >
-            取消
+            {{ t('common.cancel') }}
           </button><button
             class="ws-button primary"
             :disabled="working || !path.trim()"
           >
-            添加
+            {{ t('common.add') }}
           </button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, inject, provide } from 'vue';
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import DiffTree from '../diff-tree.vue';
@@ -6,6 +7,8 @@ import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key.js';
 import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.js';
 import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection.js';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   items: GitFileChange[];
@@ -35,11 +38,13 @@ function changeIndex(file: GitFileChange) {
 <template>
   <section
     class="change-list"
-    :aria-label="staged ? 'Staged changes' : 'Unstaged changes'"
+    :aria-label="staged ? t('git.stagedChanges') : t('git.unstagedChanges')"
     :aria-busy="loading"
   >
     <header>
-      <span>{{ staged ? 'Staged' : 'Unstaged' }} <small>{{ items.length }}</small></span>
+      <span>
+        {{ staged ? t('git.staged') : t('git.unstaged') }} <small>{{ items.length }}</small>
+      </span>
     </header>
     <div class="tree-scroll">
       <diff-tree
@@ -65,8 +70,8 @@ function changeIndex(file: GitFileChange) {
         <template #actions="{ item }">
           <button
             class="file-action"
-            :aria-label="`${staged ? 'Unstage' : 'Stage'} ${item.path}`"
-            :title="staged ? 'Unstage' : item.stageBlockedReason ?? 'Stage'"
+            :aria-label="t(staged ? 'git.unstagePath' : 'git.stagePath', { path: item.path })"
+            :title="staged ? t('git.unstage') : item.stageBlockedReason ?? t('git.stage')"
             :disabled="busy || loading || (!staged && !!item.stageBlockedReason)"
             @click="changeIndex(item)"
           >

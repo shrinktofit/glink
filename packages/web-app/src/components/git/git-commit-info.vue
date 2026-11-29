@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import type { GitCommitDetail } from '@glink/protocol/git';
+
+const { t, locale } = useI18n();
 
 const props = defineProps<{ commit: GitCommitDetail; compact?: boolean }>();
 const description = computed(() => props.commit.message.split('\n').slice(1).join('\n').trim());
@@ -17,7 +20,9 @@ const description = computed(() => props.commit.message.split('\n').slice(1).joi
         :title="commit.authorEmail"
       >{{ commit.author }}</span>
       <code :title="commit.sha">{{ commit.sha.slice(0, 8) }}</code>
-      <time :datetime="commit.authoredAt">{{ new Date(commit.authoredAt).toLocaleString() }}</time>
+      <time :datetime="commit.authoredAt">
+        {{ new Date(commit.authoredAt).toLocaleString(locale) }}
+      </time>
       <strong :title="commit.message">{{ commit.subject }}</strong>
     </template>
     <template v-else>
@@ -29,10 +34,11 @@ const description = computed(() => props.commit.message.split('\n').slice(1).joi
         {{ description }}
       </p>
       <dl>
-        <dt>Author</dt><dd>{{ commit.author }} &lt;{{ commit.authorEmail }}&gt;</dd>
-        <dt>Date</dt><dd>{{ new Date(commit.authoredAt).toLocaleString() }}</dd>
-        <dt>Commit</dt><dd><code>{{ commit.sha }}</code></dd>
-        <dt>Parents</dt><dd>
+        <dt>{{ t('git.author') }}</dt><dd>{{ commit.author }} &lt;{{ commit.authorEmail }}&gt;</dd>
+        <dt>{{ t('git.date') }}</dt>
+        <dd>{{ new Date(commit.authoredAt).toLocaleString(locale) }}</dd>
+        <dt>{{ t('git.commit') }}</dt><dd><code>{{ commit.sha }}</code></dd>
+        <dt>{{ t('git.parents') }}</dt><dd>
           <code
             v-for="parent in commit.parents"
             :key="parent"

@@ -48,9 +48,9 @@ describe('Glink menu window commands', () => {
     const reload = vi.spyOn(window.location, 'reload').mockReturnValue(undefined);
     const wrapper = await openMenu();
     expect(wrapper.find('[role="separator"]').exists()).toBe(true);
-    expect(wrapper.text()).not.toContain('打开开发者工具');
+    expect(wrapper.text()).not.toContain('Open developer tools');
     await wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '重载窗口')!.trigger('click');
+      .find((item) => item.text() === 'Reload window')!.trigger('click');
     expect(reload).toHaveBeenCalledOnce();
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
   });
@@ -65,7 +65,7 @@ describe('Glink menu window commands', () => {
     });
     const wrapper = await openMenu();
     await wrapper.findAll('[role="menuitem"]')
-      .find((item) => item.text() === '打开开发者工具')!.trigger('click');
+      .find((item) => item.text() === 'Open developer tools')!.trigger('click');
     expect(openDevTools).toHaveBeenCalledOnce();
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
   });

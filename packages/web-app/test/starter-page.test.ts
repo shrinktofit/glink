@@ -62,7 +62,7 @@ describe('Starter page navigation and recent-entry actions', () => {
       .toEqual(['project', 'Renamed workspace']);
     expect(wrapper.findAll('.recent-open')[1].attributes('href'))
       .toBe('/workspace/Renamed%20workspace');
-    await wrapper.get('[aria-label="Renamed workspace 的最近记录菜单"]').trigger('click');
+    await wrapper.get('[aria-label="Recent entry menu for Renamed workspace"]').trigger('click');
     await flushPromises();
     await wrapper.get('[role="menuitem"]').trigger('click');
     await flushPromises();
@@ -80,7 +80,7 @@ describe('Starter page navigation and recent-entry actions', () => {
     await input.setValue('relative/path');
     await wrapper.get('dialog form').trigger('submit');
     expect(wrapper.get('[role="alert"]').text())
-      .toBe('请输入工作树的绝对路径。');
+      .toBe('Enter an absolute worktree path.');
     expect(router.currentRoute.value.name).toBe(RouteName.starter);
     await input.setValue(' C:\\repos\\my project ');
     await wrapper.get('dialog form').trigger('submit');
@@ -95,7 +95,7 @@ describe('Starter page navigation and recent-entry actions', () => {
     /// @case A new browser session has no history.
     /// @expect Both entry actions remain usable without requesting Git data.
     const { wrapper, app } = await openStarter();
-    expect(wrapper.text()).toContain('暂无最近记录');
+    expect(wrapper.text()).toContain('No recent entries');
     expect(wrapper.get('nav a').attributes('href')).toBe('/workspace');
     expect(wrapper.findAll('nav button')).toHaveLength(1);
     expect(app.refreshCatalog).toHaveBeenCalledOnce();

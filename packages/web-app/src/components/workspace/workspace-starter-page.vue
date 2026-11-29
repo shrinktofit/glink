@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import type { WorkspaceSummary } from '@glink/protocol/workspace';
 import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
+
+const { t } = useI18n();
 const app = inject(appKey)!;
 const router = useRouter();
 const catalog = app.catalog;
@@ -66,7 +69,7 @@ async function remove() {
 <template>
   <main class="workspace-starter">
     <header>
-      <h1>工作区</h1>
+      <h1>{{ t('app.workspaces') }}</h1>
       <button
         class="create-workspace ws-button primary"
         @click="
@@ -80,7 +83,7 @@ async function remove() {
         >
           <path d="M12 5v14M5 12h14" />
         </svg>
-        创建工作区
+        {{ t('workspace.create') }}
       </button>
     </header>
     <p
@@ -92,7 +95,7 @@ async function remove() {
     </p>
     <section
       class="workspace-list"
-      aria-label="工作区"
+      :aria-label="t('app.workspaces')"
     >
       <article
         v-for="workspace in catalog?.workspaces"
@@ -119,7 +122,7 @@ async function remove() {
             {{ workspace.name }}
           </h2>
           <span class="workspace-count muted">
-            {{ workspace.projectCount }} 个项目
+            {{ t('workspace.projectCount', workspace.projectCount) }}
           </span>
           <svg
             class="open-arrow muted"
@@ -131,7 +134,7 @@ async function remove() {
         </router-link>
         <button
           class="remove muted"
-          :aria-label="`移除工作区 ${workspace.name}`"
+          :aria-label="t('workspace.removeNamed', { name: workspace.name })"
           @click="
             removal = workspace;
             error = '';
@@ -151,23 +154,23 @@ async function remove() {
       v-if="!catalog?.workspaces.length"
       class="ws-empty"
     >
-      暂无工作区
+      {{ t('workspace.noWorkspaces') }}
     </div>
     <dialog
       ref="create-dialog"
       @cancel="!busy || $event.preventDefault()"
     >
       <form @submit.prevent="create">
-        <h2>创建工作区</h2>
-        <label class="ws-field">名称<input
+        <h2>{{ t('workspace.create') }}</h2>
+        <label class="ws-field">{{ t('common.name') }}<input
           v-model="name"
           required
           autofocus
           :disabled="busy"
-        ></label><label class="ws-field">Worktree 目录<textarea
+        ></label><label class="ws-field">{{ t('git.worktreeDirectory') }}<textarea
           v-model="paths"
           rows="5"
-          placeholder="每行一个目录，也可以稍后添加"
+          :placeholder="t('workspace.directoryPlaceholder')"
           :disabled="busy"
         />
         </label>
@@ -185,21 +188,21 @@ async function remove() {
             :disabled="busy"
             @click="dialog!.close()"
           >
-            取消
+            {{ t('common.cancel') }}
           </button><button
             class="ws-button primary"
             :disabled="busy || !name.trim()"
           >
-            {{ busy ? '创建中…' : '创建' }}
+            {{ busy ? t('workspace.creating') : t('workspace.createAction') }}
           </button>
         </div>
       </form>
     </dialog>
     <dialog ref="remove-dialog">
       <form @submit.prevent="remove">
-        <h2>移除 {{ removal?.name }}？</h2>
+        <h2>{{ t('workspace.removeTitle', { name: removal?.name }) }}</h2>
         <p class="remove-note muted">
-          仅移除工作区记录，保留所有 worktree。
+          {{ t('workspace.removeHint') }}
         </p>
         <p
           v-if="error"
@@ -215,12 +218,12 @@ async function remove() {
             :disabled="busy"
             @click="removeDialog!.close()"
           >
-            取消
+            {{ t('common.cancel') }}
           </button><button
             class="ws-button"
             :disabled="busy"
           >
-            移除
+            {{ t('common.remove') }}
           </button>
         </div>
       </form>

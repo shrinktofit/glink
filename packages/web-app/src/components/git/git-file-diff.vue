@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { computed, defineAsyncComponent, inject, watch } from 'vue';
 import { GitIndexAction, type FileDiffResponse, type GitLineRange } from '@glink/protocol/git';
 import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.ts';
@@ -6,6 +7,8 @@ import { diffSelectionMatches, type DiffSelection } from '../../diff/diff-select
 import { reviewScopeKeySymbol } from '../../review/review-scope.js';
 import { useReviewStore } from '../../review/review-store.js';
 import { reviewScopeKey, sameReviewSource, type ReviewSource } from '../../review/review-types.js';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   path?: string;
@@ -42,7 +45,7 @@ const quoteChanged = computed(() => props.diff && requestedQuote.value
     props.diff.original,
     props.diff.modified));
 const hunkAction = computed(() => props.indexPath && props.indexAction
-  ? props.indexAction === GitIndexAction.stage ? '暂存此块' : '取消暂存此块'
+  ? props.indexAction === GitIndexAction.stage ? t('git.stageHunk') : t('git.unstageHunk')
   : undefined);
 const focusRequest = computed(() => props.diff && requestedQuote.value && !quoteChanged.value
   ? {
@@ -99,13 +102,13 @@ function changeSelection(ranges: GitLineRange[]) {
 <template>
   <section
     class="file-diff"
-    aria-label="File diff"
+    :aria-label="t('git.fileDiff')"
   >
     <header v-if="path">
       <span :title="path">{{ path }}</span>
       <button
         class="icon-button"
-        aria-label="Close diff"
+        :aria-label="t('git.closeDiff')"
         @click="emit('close')"
       >
         ×
@@ -123,7 +126,7 @@ function changeSelection(ranges: GitLineRange[]) {
       class="quote-notice"
       role="status"
     >
-      引用内容已变化，请在评论中查看保存的代码快照。
+      {{ t('git.quoteChanged') }}
     </p>
     <diff-view
       v-if="diff && path"
@@ -147,7 +150,7 @@ function changeSelection(ranges: GitLineRange[]) {
       class="status"
       role="status"
     >
-      Loading…
+      {{ t('common.loading') }}
     </p>
   </section>
 </template>

@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { ref } from 'vue';
 import type { GitCommit, GitWorktree } from '@glink/protocol/git';
 import type { GitReferenceLabel } from './git-navigation.js';
 import SplitPane from '../split-pane.vue';
 import CommitGraph from './commit-graph.vue';
 import CommitDetailView from './commit-detail-view.vue';
+
+const { t } = useI18n();
 
 defineProps<{
   refreshKey: number;
@@ -34,7 +37,7 @@ function loaded(commits: GitCommit[]) {
     v-model="rows"
     vertical
     class="history-view"
-    aria-label="Commit history layout"
+    :aria-label="t('git.historyLayout')"
   >
     <template #first>
       <commit-graph
