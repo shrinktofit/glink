@@ -1,4 +1,5 @@
 import 'monaco-editor/features/codicon/register';
+import 'monaco-editor/features/contextmenu/register';
 import { editor } from 'monaco-editor/editor';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 

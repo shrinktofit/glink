@@ -3,12 +3,27 @@ import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { GitIndexLockedError } from './git-index-locked-error.ts';
 
+interface GitRunOptions {
+  input?: string | Uint8Array;
+  signal?: AbortSignal;
+}
+
+export function runGit(
+  repoPath: string,
+  args: readonly string[],
+  options: GitRunOptions & { encoding: 'buffer' },
+): Promise<Buffer>;
+export function runGit(
+  repoPath: string,
+  args: readonly string[],
+  options?: GitRunOptions,
+): Promise<string>;
 /** Only reads accept cancellation. Mutations settle even if their HTTP client leaves. */
 export function runGit(
   repoPath: string,
   args: readonly string[],
-  options: { input?: string; signal?: AbortSignal } = {},
-): Promise<string> {
+  options: GitRunOptions & { encoding?: 'buffer' } = {},
+): Promise<string | Buffer> {
   options.signal?.throwIfAborted();
   return new Promise((fulfill, reject) => {
     let executionError: Error | undefined;
@@ -50,7 +65,8 @@ export function runGit(
     });
     child.on('close', (code, signal) => {
       options.signal?.removeEventListener('abort', abort);
-      const output = Buffer.concat(stdout).toString('utf8');
+      const bytes = Buffer.concat(stdout);
+      const output = options.encoding === 'buffer' ? bytes : bytes.toString('utf8');
       const diagnostic = Buffer.concat(stderr).toString('utf8');
       if (options.signal?.aborted) {
         reject(new Error('Git read canceled.', { cause: options.signal.reason }));

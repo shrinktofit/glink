@@ -19,7 +19,11 @@ import type {
 } from '@glink/protocol/workspace';
 import { WorkspaceConnectionKind } from '@glink/protocol/workspace';
 import { appKey } from '../../app-context.js';
-import { gitIndexPendingPaths, GitIndexScope } from '../../git/git-index-target.js';
+import {
+  gitIndexPendingPaths,
+  GitIndexScope,
+  type GitIndexTarget,
+} from '../../git/git-index-target.ts';
 import type {
   PendingWorkspaceIndex,
   WorkspaceIndexTarget,
@@ -100,6 +104,7 @@ watch([
   () => stagedSelection.state.current,
 ], () => fileSelectionVersion++, { flush: 'sync' });
 const diff = ref<FileDiffResponse>();
+const diffLoading = ref(false);
 const diffTitle = computed(() => {
   const project = workspace.value.projects.find((item) => item.id === selection.value?.projectId);
   return selection.value
@@ -415,6 +420,7 @@ const diffPending = computed(() => busy.value && (!pendingIndex.value.length
   || pendingIndex.value.some((entry) => entry.projectId === selection.value?.projectId)));
 
 watch([selection, refreshKey, diffPending], async ([selected], [previous]) => {
+  diffLoading.value = !!selected && !diffPending.value;
   if (
     selected?.projectId !== previous?.projectId
     || selected?.path !== previous?.path
@@ -443,6 +449,10 @@ watch([selection, refreshKey, diffPending], async ([selected], [previous]) => {
     if (!controller.signal.aborted) {
       diffError.value = String(cause);
     }
+  } finally {
+    if (!controller.signal.aborted) {
+      diffLoading.value = false;
+    }
   }
 });
 
@@ -469,6 +479,13 @@ function orderedChanges(staged: boolean) {
   })));
 }
 
+function changeDiffIndex(target: GitIndexTarget) {
+  const selected = selection.value;
+  if (selected) {
+    void index(selected.staged, [{ ...target, projectId: selected.projectId }]);
+  }
+}
+
 async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) {
   if (busy.value || loading.value || !targets.length) {
     return;
@@ -489,6 +506,12 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
     const action = staged ? GitIndexAction.unstage : GitIndexAction.stage;
     const outcomes = await Promise.allSettled(targets.map(async (target) => {
       switch (target.scope) {
+      case GitIndexScope.hunk:
+        return service.changeIndexHunk(workspace.value.id, target.projectId, { ...target, action });
+      case GitIndexScope.selection:
+        return service.changeIndexSelection(
+          workspace.value.id, target.projectId, { ...target, action },
+        );
       case GitIndexScope.file:
         return service.changeIndex(workspace.value.id, target.projectId, target.path, action);
       case GitIndexScope.paths:
@@ -544,7 +567,12 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
       };
     });
     applyStatuses(updates, false);
-    if (advance) {
+    const selectedHunkRemains = targets.some((target) =>
+      (target.scope === GitIndexScope.hunk || target.scope === GitIndexScope.selection)
+      && selectionBefore?.projectId === target.projectId && selectionBefore.path === target.path
+      && completed.some((state) => state.projectId === target.projectId
+        && (staged ? state.staged : state.unstaged).some((file) => file.path === target.path)));
+    if (advance && !selectedHunkRemains) {
       const next = nextChangeAfterIndex(before, orderedChanges(staged), targets.map((target) => ({
         ...target,
         worktreePath: workspace.value.projects.find((item) => item.id === target.projectId)!
@@ -764,9 +792,13 @@ onUnmounted(() => {
                 v-if="selection"
                 :path="diffTitle"
                 :diff="diff"
+                :index-path="selection.path"
+                :index-action="selection.staged ? GitIndexAction.unstage : GitIndexAction.stage"
+                :index-disabled="busy || loading || diffLoading"
                 :review-source="reviewSource"
                 :error="diffError"
                 @close="selection = undefined"
+                @change-index="changeDiffIndex"
               />
               <div
                 v-else

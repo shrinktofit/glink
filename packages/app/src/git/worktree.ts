@@ -1,4 +1,5 @@
 import { lstat, readFile, readlink } from 'node:fs/promises';
+import { Buffer } from 'node:buffer';
 import {
   GitDiffType,
   GitIndexAction,
@@ -6,6 +7,8 @@ import {
   type FileDiffResponse,
   type GitCommitInput,
   type GitFileChange,
+  type GitIndexHunkInput,
+  type GitIndexSelectionInput,
   type WorktreeStatus,
 } from '@glink/protocol/git';
 import { join } from 'node:path';
@@ -15,6 +18,8 @@ import { runGit } from './run-git.ts';
 import { withGitIndex } from './index-queue.ts';
 import { withGitReferences } from './reference-queue.ts';
 import { indexStageBlocker } from './index-stage-blocker.ts';
+import { formatIndexSelectionPatch, readIndexPatch } from './index-hunks.ts';
+import { GitDiffChangedError } from './git-diff-changed-error.ts';
 
 export async function readWorktreeStatus(
   repoPath: string, signal?: AbortSignal,
@@ -65,18 +70,20 @@ export async function readFileDiff(
   repoPath: string, path: string, staged: boolean, signal?: AbortSignal,
 ): Promise<FileDiffResponse> {
   const status = await readStatusEntries(repoPath, [path], signal);
-  let change = status.entries.map((entry) => staged ? entry.staged : entry.unstaged)
-    .find((item) => item?.path === path);
+  let entry = status.entries.find((item) => (staged ? item.staged : item.unstaged)?.path === path);
+  let change = staged ? entry?.staged : entry?.unstaged;
   if (staged && change?.type === GitDiffType.added) {
     const indexed = await readIndexChanges(repoPath, signal);
-    change = indexed.entries.find((entry) => entry.staged?.path === path)?.staged ?? change;
+    entry = indexed.entries.find((item) => item.staged?.path === path) ?? entry;
+    change = entry?.staged ?? change;
   }
-  if (!change) {
+  if (!entry || !change) {
     throw new Error('File is no longer in this change list. Refresh and try again.');
   }
   if (change.type === GitDiffType.unmerged) {
     throw new Error('Resolve merge conflicts before comparing this file.');
   }
+  const patch = await readIndexPatch(repoPath, entry, staged, signal);
   let original = '';
   let modified = '';
   if (change.type !== GitDiffType.added && change.type !== GitDiffType.untracked) {
@@ -102,7 +109,19 @@ export async function readFileDiff(
   if (original.includes('\0') || modified.includes('\0')) {
     throw new Error('Binary files cannot be displayed as text.');
   }
-  return { original, modified };
+  return {
+    original,
+    modified,
+    ...(patch
+      ? {
+        indexPatch: {
+          fingerprint: patch.fingerprint,
+          hunks: patch.hunks.map((hunk) => hunk.range),
+          changes: patch.hunks.flatMap((hunk) => hunk.changes),
+        },
+      }
+      : {}),
+  };
 }
 
 /** Read only index-vs-HEAD metadata, preserving cross-directory rename pairs. */
@@ -203,6 +222,20 @@ export class GitIndexTransaction {
       stageBlockers);
   }
 
+  changeHunk(
+    input: GitIndexHunkInput,
+    stageBlockers?: ReadonlyMap<string, Error>,
+  ): Promise<ChangesSnapshot> {
+    return this._changePatch(input, stageBlockers);
+  }
+
+  changeSelection(
+    input: GitIndexSelectionInput,
+    stageBlockers?: ReadonlyMap<string, Error>,
+  ): Promise<ChangesSnapshot> {
+    return this._changePatch(input, stageBlockers);
+  }
+
   changePaths(
     paths: readonly string[],
     action: GitIndexAction,
@@ -232,6 +265,48 @@ export class GitIndexTransaction {
   private constructor(repoPath: string, indexPath: string) {
     this.repoPath = repoPath;
     this.indexPath = indexPath;
+  }
+
+  private async _changePatch(
+    input: GitIndexHunkInput | GitIndexSelectionInput,
+    stageBlockers?: ReadonlyMap<string, Error>,
+  ): Promise<ChangesSnapshot> {
+    const staged = input.action === GitIndexAction.unstage;
+    const state = staged
+      ? await readIndexChanges(this.repoPath)
+      : await readStatusEntries(this.repoPath, [input.path]);
+    const entry = state.entries.find((item) =>
+      (staged ? item.staged : item.unstaged)?.path === input.path);
+    const file = staged ? entry?.staged : entry?.unstaged;
+    if (!entry || !file) {
+      throw new GitDiffChangedError();
+    }
+    if (!staged && file.stageBlockedReason) {
+      throw new GitSubmoduleDirtyError(file.stageBlockedReason);
+    }
+    const blocker = !staged && indexStageBlocker(file, stageBlockers);
+    if (blocker) {
+      throw blocker;
+    }
+    const patch = await readIndexPatch(this.repoPath, entry, staged);
+    if (patch?.fingerprint !== input.fingerprint) {
+      throw new GitDiffChangedError();
+    }
+    const hunk = 'hunkIndex' in input ? patch.hunks[input.hunkIndex] : undefined;
+    const bytes = 'ranges' in input
+      ? formatIndexSelectionPatch(patch, input.ranges, staged)
+      : hunk && Buffer.concat([patch.header, hunk.patch]);
+    if (!bytes) {
+      throw new GitDiffChangedError();
+    }
+    await runGit(this.repoPath, [
+      'apply',
+      '--cached',
+      '--whitespace=nowarn',
+      ...(staged ? ['--reverse'] : []),
+      '-',
+    ], { input: bytes });
+    return this.readChanges(this._changesSubmoduleMembership(entry, file, input.action));
   }
 
   private async _changeBatch(

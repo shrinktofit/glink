@@ -121,6 +121,9 @@ importers:
       '@glink/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@glink/utils':
+        specifier: workspace:*
+        version: link:../utils
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23(patch_hash=9e3c25a906308ce6f44413af139b19489464007aacf0f98335f6c1bdcfe1b770))
@@ -363,6 +366,9 @@ importers:
       '@glink/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@glink/utils':
+        specifier: workspace:*
+        version: link:../utils
       '@vueuse/core':
         specifier: 'catalog:'
         version: 15.0.0(vue@3.5.45(typescript@6.0.3))

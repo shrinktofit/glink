@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 export * from './worktree-deletion.js';
 export * from './git-checkout.js';
 export * from './preflight.js';
@@ -7,6 +9,8 @@ export const commitGraphLimit = 500;
 export const worktreeStatusPath = '/api/git/status';
 export const fileDiffPath = '/api/git/diff';
 export const gitIndexPath = '/api/git/index';
+export const gitIndexHunkPath = '/api/git/index-hunk';
+export const gitIndexSelectionPath = '/api/git/index-selection';
 export const gitIndexPathsPath = '/api/git/index-paths';
 export const gitIndexAllPath = '/api/git/index-all';
 export const gitCommitPath = '/api/git/commit';
@@ -123,7 +127,46 @@ export interface WorktreeStatus extends ChangesSnapshot {
 export interface FileDiffResponse {
   original: string;
   modified: string;
+  indexPatch?: GitIndexPatch;
 }
+
+export interface GitDiffHunk {
+  originalStart: number;
+  originalLines: number;
+  modifiedStart: number;
+  modifiedLines: number;
+}
+
+export interface GitIndexPatch {
+  fingerprint: string;
+  hunks: GitDiffHunk[];
+  changes: GitDiffHunk[];
+}
+
+export const gitIndexHunkInputSchema = z.object({
+  path: z.string().min(1),
+  action: z.enum(GitIndexAction),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  hunkIndex: z.number().int().nonnegative(),
+});
+
+export type GitIndexHunkInput = z.infer<typeof gitIndexHunkInputSchema>;
+
+const gitLineRangeSchema = z.object({
+  startLineNumber: z.number().int().positive(),
+  endLineNumber: z.number().int().positive(),
+}).refine((range) => range.endLineNumber >= range.startLineNumber);
+
+export type GitLineRange = z.infer<typeof gitLineRangeSchema>;
+
+export const gitIndexSelectionInputSchema = z.object({
+  path: z.string().min(1),
+  action: z.enum(GitIndexAction),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  ranges: z.array(gitLineRangeSchema).nonempty(),
+});
+
+export type GitIndexSelectionInput = z.infer<typeof gitIndexSelectionInputSchema>;
 
 export interface GitCommitInput {
   message: string;

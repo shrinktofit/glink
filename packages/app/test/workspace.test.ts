@@ -1777,7 +1777,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     expect(statuses[0].staged[0].path).toBe('file.txt');
     expect(statuses[0].unstaged[0].path).toBe('file.txt');
     const query = new URLSearchParams({ projectId: project.id, path: 'file.txt', staged: 'false' });
-    expect(await request(`workspaces/${workspace.id}/diff?${query}`)).toEqual({
+    expect(await request(`workspaces/${workspace.id}/diff?${query}`)).toMatchObject({
       original: 'staged\n',
       modified: 'unstaged\n',
     });

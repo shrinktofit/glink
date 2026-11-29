@@ -5,6 +5,8 @@ import { editor, KeyCode, KeyMod, Range, type IDisposable } from 'monaco-editor/
 import 'monaco-editor/features/diffEditor/register';
 import '../monaco-setup.js';
 import { DiffLineCommentWidget } from '../diff/diff-line-comment-widget.js';
+import { DiffIndexWidget } from '../diff/diff-index-widget.ts';
+import type { GitDiffHunk, GitIndexAction, GitLineRange } from '@glink/protocol/git';
 import {
   captureDiffSelection,
   DiffSide,
@@ -20,10 +22,25 @@ const props = withDefaults(defineProps<{
   commentable?: boolean;
   annotations?: DiffAnnotation[];
   focusRequest?: DiffFocusRequest;
-}>(), { language: 'plaintext', annotations: () => [], focusRequest: undefined });
+  hunks?: GitDiffHunk[];
+  changes?: GitDiffHunk[];
+  indexAction?: GitIndexAction;
+  hunkAction?: string;
+  hunkActionDisabled?: boolean;
+}>(), {
+  language: 'plaintext',
+  annotations: () => [],
+  focusRequest: undefined,
+  hunks: () => [],
+  changes: () => [],
+  indexAction: undefined,
+  hunkAction: undefined,
+});
 const emit = defineEmits<{
   commentSelection: [selection: DiffSelection];
   openAnnotation: [id: string];
+  applyHunk: [hunkIndex: number];
+  applySelection: [ranges: GitLineRange[]];
 }>();
 const container = useTemplateRef<HTMLDivElement>('container');
 let diffEditor: editor.IStandaloneDiffEditor | undefined;
@@ -39,6 +56,7 @@ onMounted(() => {
     automaticLayout: true,
     readOnly: true,
     originalEditable: false,
+    ignoreTrimWhitespace: false,
     renderSideBySide: true,
     useInlineViewWhenSpaceIsLimited: true,
     minimap: { enabled: false },
@@ -53,6 +71,27 @@ onMounted(() => {
   modifiedModel = editor.createModel(props.modified, props.language);
   diffModel = diffEditor.createViewModel({ original: originalModel, modified: modifiedModel });
   diffEditor.setModel(diffModel);
+  const indexWidget = new DiffIndexWidget(
+    diffEditor,
+    (index) => emit('applyHunk', index),
+    (ranges) => emit('applySelection', ranges),
+  );
+  disposables.push(indexWidget);
+  watch([
+    () => props.hunks,
+    () => props.changes,
+    () => props.hunkAction,
+    () => props.indexAction,
+    () => props.hunkActionDisabled,
+  ], () => {
+    indexWidget.setState(
+      props.hunks,
+      props.changes,
+      props.hunkAction,
+      props.indexAction,
+      props.hunkActionDisabled,
+    );
+  }, { immediate: true });
   for (const side of [DiffSide.original, DiffSide.modified]) {
     const codeEditor = side === DiffSide.original
       ? diffEditor.getOriginalEditor()
@@ -120,10 +159,10 @@ function attachComments(codeEditor: editor.IStandaloneCodeEditor, side: DiffSide
   button.addEventListener('click', comment, { signal: events.signal });
   const enabled = codeEditor.createContextKey('glinkCommentsEnabled', props.commentable);
   const decorations = codeEditor.createDecorationsCollection();
-  watch(() => props.commentable, (value) => {
+  watch([() => props.commentable, () => props.indexAction], ([value, indexAction]) => {
     enabled.set(value);
     codeEditor.updateOptions({ glyphMargin: value });
-    lineWidget.setEnabled(value);
+    lineWidget.setEnabled(value, !indexAction);
     codeEditor.layoutContentWidget(widget);
   }, { immediate: true });
   watch(() => props.annotations, (annotations) => {
@@ -249,6 +288,35 @@ onBeforeUnmount(() => {
 
 <style scoped lang="less">
 .diff-view { width: 100%; height: 100%; min-height: 0; }
+.diff-view :deep(.diff-hunk-outline) {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #528de5;
+  pointer-events: none;
+  z-index: 4;
+}
+.diff-view :deep(.diff-hunk-outline[hidden]) { display: none; }
+.diff-view :deep(.diff-hunk-outline--selection) { border-color: transparent; }
+.diff-view :deep(.monaco-editor .diff-index-selection),
+.diff-view :deep(.monaco-editor .diff-index-selection-gutter) { background: #dbeafe; }
+.diff-view :deep(.monaco-editor .diff-index-selection-number) { color: #1d4ed8; font-weight: 600; }
+.diff-view :deep(.diff-hunk-action) {
+  position: absolute;
+  right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--divider);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px #242a3420;
+  font: 12px/1.4 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.diff-view :deep(.diff-hunk-action:hover) { background: #edf2fb; }
+.diff-view :deep(.diff-hunk-action:disabled) { opacity: 0.5; cursor: wait; }
+.diff-view :deep(.diff-hunk-action:focus-visible) { outline: 2px solid #3467bd; }
 .diff-view :deep(.diff-comment-action) {
   background: #fff;
   border: 1px solid #c9d7ec;

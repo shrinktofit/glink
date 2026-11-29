@@ -105,8 +105,9 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
     return this._selection.length > 0;
   }
 
-  setEnabled(enabled: boolean) {
+  setEnabled(enabled: boolean, commentOnLineNumbers = true) {
     this._enabled = enabled;
+    this._commentOnLineNumbers = commentOnLineNumbers;
     this._button.disabled = !enabled;
     this._editor.updateOptions({
       lineDecorationsWidth: enabled
@@ -165,6 +166,7 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
   private readonly _events = new AbortController();
   private readonly _listeners: IDisposable[];
   private _enabled = false;
+  private _commentOnLineNumbers = true;
   private _line?: number;
   private _drag?: { pointerId: number; anchorLine: number; line: number };
 
@@ -174,7 +176,8 @@ export class DiffLineCommentWidget implements editor.IOverlayWidget, IDisposable
     }
     const target = this._editor.getTargetAtClientPoint(event.clientX, event.clientY);
     const onButton = this._button.contains(event.target as Node);
-    if (!onButton && target?.type !== editor.MouseTargetType.GUTTER_LINE_NUMBERS) {
+    if (!onButton && (!this._commentOnLineNumbers
+      || target?.type !== editor.MouseTargetType.GUTTER_LINE_NUMBERS)) {
       return;
     }
     const line = onButton ? this._line : target?.position?.lineNumber;

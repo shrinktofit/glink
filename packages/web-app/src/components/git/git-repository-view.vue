@@ -69,6 +69,7 @@ watch([
   () => stagedSelection.state.current,
 ], () => fileSelectionVersion++, { flush: 'sync' });
 const diff = ref<FileDiffResponse>();
+const diffLoading = ref(false);
 const diffError = ref('');
 const summary = ref('');
 const description = ref('');
@@ -204,6 +205,12 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
   try {
     let state: ChangesSnapshot;
     switch (target.scope) {
+    case GitIndexScope.hunk:
+      state = await repo.changeIndexHunk({ ...target, action });
+      break;
+    case GitIndexScope.selection:
+      state = await repo.changeIndexSelection({ ...target, action });
+      break;
     case GitIndexScope.file:
       state = await repo.changeIndex(target.path, action);
       break;
@@ -224,7 +231,9 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
     const advance = selectedFile.value === selectionBefore
       && fileSelectionVersion === selectionVersionBefore;
     applyStatus({ ...state, headMessage: headChanged ? undefined : status.value.headMessage });
-    if (advance) {
+    if (advance && ((target.scope !== GitIndexScope.hunk
+      && target.scope !== GitIndexScope.selection)
+    || !(staged ? state.staged : state.unstaged).some((file) => file.path === target.path))) {
       const after = orderGitChanges([{
         worktreePath: repo.repoPath,
         files: staged ? state.staged : state.unstaged,
@@ -282,6 +291,7 @@ async function commit(input: GitCommitInput) {
 }
 
 watch([selectedFile, refreshKey, busy], async ([selected], [previous]) => {
+  diffLoading.value = !!selected && !busy.value;
   if (selected?.file.path !== previous?.file.path || selected?.staged !== previous?.staged) {
     diff.value = undefined;
   }
@@ -299,6 +309,10 @@ watch([selectedFile, refreshKey, busy], async ([selected], [previous]) => {
   } catch (cause: unknown) {
     if (!request.signal.aborted) {
       diffError.value = cause instanceof Error ? cause.message : String(cause);
+    }
+  } finally {
+    if (!request.signal.aborted) {
+      diffLoading.value = false;
     }
   }
 });
@@ -425,6 +439,7 @@ onBeforeUnmount(() => {
         :staged-selection="stagedSelection"
         :pending-paths="pendingIndexPaths"
         :diff="diff"
+        :diff-loading="diffLoading"
         :review-source="reviewSource"
         :diff-error="diffError"
         :error="error"

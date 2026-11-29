@@ -3,6 +3,8 @@ import {
   commitGraphLimit,
   type GitCommitInput,
   type GitIndexAction,
+  type GitIndexHunkInput,
+  type GitIndexSelectionInput,
   type GitCheckoutInput,
   type BranchDeletionProgress,
 } from '@glink/protocol/git';
@@ -77,6 +79,14 @@ export class GitRepoService {
 
   changeIndex(path: string, action: GitIndexAction) {
     return this.gitService.changeIndex(this.repoPath, path, action);
+  }
+
+  changeIndexHunk(input: GitIndexHunkInput) {
+    return this.gitService.changeIndexHunk(this.repoPath, input);
+  }
+
+  changeIndexSelection(input: GitIndexSelectionInput) {
+    return this.gitService.changeIndexSelection(this.repoPath, input);
   }
 
   changeAllIndex(action: GitIndexAction, directory?: string) {

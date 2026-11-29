@@ -8,7 +8,13 @@ import {
   type WorktreePreflightEvent,
   type WorktreePreflightProgress,
 } from '@glink/protocol/git';
-import type { FileDiffResponse, GitIndexAction, GitReferenceOption } from '@glink/protocol/git';
+import type {
+  FileDiffResponse,
+  GitIndexAction,
+  GitIndexHunkInput,
+  GitIndexSelectionInput,
+  GitReferenceOption,
+} from '@glink/protocol/git';
 import {
   glinkStatePath,
   workspacesPath,
@@ -198,6 +204,20 @@ export class WorkspaceService {
       projectId,
       path,
       action,
+    });
+  }
+
+  changeIndexHunk(id: string, projectId: string, input: GitIndexHunkInput) {
+    return this._request<WorkspaceChangesSnapshot>(id, '/index-hunk', 'POST', {
+      projectId,
+      ...input,
+    });
+  }
+
+  changeIndexSelection(id: string, projectId: string, input: GitIndexSelectionInput) {
+    return this._request<WorkspaceChangesSnapshot>(id, '/index-selection', 'POST', {
+      projectId,
+      ...input,
     });
   }
 

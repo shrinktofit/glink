@@ -1,7 +1,12 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { Context } from 'hono';
-import { commitGraphLimit, GitIndexAction } from '@glink/protocol/git';
+import {
+  commitGraphLimit,
+  GitIndexAction,
+  gitIndexHunkInputSchema,
+  gitIndexSelectionInputSchema,
+} from '@glink/protocol/git';
 import { pullRequestIdSchema } from '@glink/protocol/git-hosting';
 import type { GitHostingService } from './git-hosting-service.ts';
 import { checkoutDetached, prepareCheckout } from './checkout.ts';
@@ -20,6 +25,7 @@ import {
   commitWorktree,
   readFileDiff,
   readWorktreeStatus,
+  GitIndexTransaction,
 } from './worktree.ts';
 import { readJson } from '../http-responses.ts';
 
@@ -131,6 +137,26 @@ export function createGitRouter(hosting: GitHostingService) {
       throw new HTTPException(400, { message: 'path and a valid index action are required.' });
     }
     return c.json(await changeIndex(body.repoPath, body.path, body.action));
+  });
+
+  router.post('/index-hunk', async (c) => {
+    const body = await gitInput(c);
+    const input = gitIndexHunkInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid hunk index request.' });
+    }
+    return c.json(await GitIndexTransaction.run(body.repoPath, (index) =>
+      index.changeHunk(input.data)));
+  });
+
+  router.post('/index-selection', async (c) => {
+    const body = await gitInput(c);
+    const input = gitIndexSelectionInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid selection index request.' });
+    }
+    return c.json(await GitIndexTransaction.run(body.repoPath, (index) =>
+      index.changeSelection(input.data)));
   });
 
   router.post('/index-paths', async (c) => {

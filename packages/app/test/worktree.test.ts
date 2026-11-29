@@ -193,9 +193,9 @@ describe('Worktree HTTP operations against real Git repositories', () => {
       { path: 'new [1] 文件.txt', type: '?' },
     ]));
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'file.txt', staged: 'true' }))
-      .toEqual({ original: 'original\n', modified: 'staged\n' });
+      .toMatchObject({ original: 'original\n', modified: 'staged\n' });
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'file.txt', staged: 'false' }))
-      .toEqual({ original: 'staged\n', modified: 'working\n' });
+      .toMatchObject({ original: 'staged\n', modified: 'working\n' });
     await post(gitIndexPath, { path: 'file.txt', action: 'unstage' });
     expect((await get<WorktreeStatus>(worktreeStatusPath)).staged).toEqual([]);
     expect(await readFile(join(repoPath, 'file.txt'), 'utf8')).toBe('working\n');
@@ -217,7 +217,7 @@ describe('Worktree HTTP operations against real Git repositories', () => {
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'renamed 文件.txt', staged: 'true' }))
       .toEqual({ original: 'original\n', modified: 'original\n' });
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'renamed 文件.txt', staged: 'false' }))
-      .toEqual({ original: 'original\n', modified: 'after rename\n' });
+      .toMatchObject({ original: 'original\n', modified: 'after rename\n' });
     await post(gitIndexPath, { path: 'renamed 文件.txt', action: 'unstage' });
     expect((await get<WorktreeStatus>(worktreeStatusPath)).staged).toEqual([]);
     expect(await readFile(join(repoPath, 'renamed 文件.txt'), 'utf8')).toBe('after rename\n');
@@ -298,12 +298,12 @@ describe('Worktree HTTP operations against real Git repositories', () => {
     await rm(join(repoPath, 'file.txt'));
     await writeFile(join(repoPath, 'added.txt'), 'added\n');
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'file.txt', staged: 'false' }))
-      .toEqual({ original: 'original\n', modified: '' });
+      .toMatchObject({ original: 'original\n', modified: '' });
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'added.txt', staged: 'false' }))
-      .toEqual({ original: '', modified: 'added\n' });
+      .toMatchObject({ original: '', modified: 'added\n' });
     await post(gitIndexPath, { path: 'file.txt', action: 'stage' });
     expect(await get<FileDiffResponse>(fileDiffPath, { path: 'file.txt', staged: 'true' }))
-      .toEqual({ original: 'original\n', modified: '' });
+      .toMatchObject({ original: 'original\n', modified: '' });
   });
 
   it('uses the selected linked worktree index rather than the main checkout index', async () => {
@@ -318,7 +318,7 @@ describe('Worktree HTTP operations against real Git repositories', () => {
       await post(gitIndexPath, { path: 'file.txt', action: 'stage' });
       expect((await get<WorktreeStatus>(worktreeStatusPath)).staged).toHaveLength(1);
       expect(await get<FileDiffResponse>(fileDiffPath, { path: 'file.txt', staged: 'true' }))
-        .toEqual({ original: 'original\n', modified: 'linked\n' });
+        .toMatchObject({ original: 'original\n', modified: 'linked\n' });
     } finally {
       repoPath = mainPath;
     }

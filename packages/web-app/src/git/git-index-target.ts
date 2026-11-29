@@ -1,5 +1,9 @@
+import type { GitIndexHunkInput, GitIndexSelectionInput } from '@glink/protocol/git';
+
 export enum GitIndexScope {
   file = 'file',
+  hunk = 'hunk',
+  selection = 'selection',
   paths = 'paths',
   directory = 'directory',
   worktree = 'worktree',
@@ -7,6 +11,8 @@ export enum GitIndexScope {
 
 export type GitIndexTarget
   = | { scope: GitIndexScope.file; path: string }
+    | ({ scope: GitIndexScope.hunk } & Omit<GitIndexHunkInput, 'action'>)
+    | ({ scope: GitIndexScope.selection } & Omit<GitIndexSelectionInput, 'action'>)
     | { scope: GitIndexScope.paths; paths: readonly string[] }
     | { scope: GitIndexScope.directory; path: string }
     | { scope: GitIndexScope.worktree };

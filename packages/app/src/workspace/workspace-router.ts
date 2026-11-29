@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import {
   GitIndexAction,
+  gitIndexHunkInputSchema,
+  gitIndexSelectionInputSchema,
   type BranchDeletionEvent,
   type WorktreePreflightEvent,
   type WorktreeDeletionEvent,
@@ -240,6 +242,35 @@ export async function createGlinkRouter(options: {
       (index, blockers) => index.changeAll(input.action, input.directory, blockers),
     );
     return c.json(result);
+  });
+
+  workspaces.post('/:id/index-hunk', async (c) => {
+    const body = await readJson<Record<string, unknown>>(c);
+    const input = gitIndexHunkInputSchema.safeParse(body);
+    if (!input.success || typeof body.projectId !== 'string' || !body.projectId) {
+      throw new WorkspaceError('Invalid hunk index request.');
+    }
+    const result = await changeWorkspaceIndex(
+      store,
+      c.req.param('id'),
+      body.projectId,
+      (index, blockers) => index.changeHunk(input.data, blockers),
+    );
+    return c.json(result);
+  });
+
+  workspaces.post('/:id/index-selection', async (c) => {
+    const body = await readJson<Record<string, unknown>>(c);
+    const input = gitIndexSelectionInputSchema.safeParse(body);
+    if (!input.success || typeof body.projectId !== 'string' || !body.projectId) {
+      throw new WorkspaceError('Invalid selection index request.');
+    }
+    return c.json(await changeWorkspaceIndex(
+      store,
+      c.req.param('id'),
+      body.projectId,
+      (index, blockers) => index.changeSelection(input.data, blockers),
+    ));
   });
 
   workspaces.post('/:id/index-paths', async (c) => {

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./fetch-json": "./lib/fetch-json.js",
-    "./git-origin-url": "./lib/git-origin-url.js"
+    "./git-origin-url": "./lib/git-origin-url.js",
+    "./select-diff-lines": "./lib/select-diff-lines.js"
   },
   "files": [
     "lib",

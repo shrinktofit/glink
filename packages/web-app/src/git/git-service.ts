@@ -16,6 +16,10 @@ import {
   type RepositoryOverview,
   type CommitGraphResponse,
   type FileDiffResponse,
+  gitIndexHunkPath,
+  gitIndexSelectionPath,
+  type GitIndexHunkInput,
+  type GitIndexSelectionInput,
   type GitCommitInput,
   type GitCommitDetail,
   type GitIndexAction,
@@ -145,6 +149,22 @@ export class GitService {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repoPath, path, action }),
+    });
+  }
+
+  changeIndexHunk(repoPath: string, input: GitIndexHunkInput) {
+    return this._request<ChangesSnapshot>(gitIndexHunkPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
+  changeIndexSelection(repoPath: string, input: GitIndexSelectionInput) {
+    return this._request<ChangesSnapshot>(gitIndexSelectionPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
     });
   }
 

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import type {
-  FileDiffResponse,
-  GitCommitInput,
-  GitFileChange,
+import {
   GitIndexAction,
-  WorktreeStatus,
+  type FileDiffResponse,
+  type GitCommitInput,
+  type GitFileChange,
+  type WorktreeStatus,
 } from '@glink/protocol/git';
 import SplitPane from '../split-pane.vue';
 import GitChangeList from './git-change-list.vue';
@@ -23,6 +23,7 @@ defineProps<{
   stagedSelection: FileTreeSelectionScope;
   pendingPaths: readonly string[];
   diff?: FileDiffResponse;
+  diffLoading: boolean;
   reviewSource?: ReviewSource;
   diffError?: string;
   error?: string;
@@ -88,9 +89,13 @@ const lists = ref(0.55);
         <git-file-diff
           :path="selected?.file.path"
           :diff="diff"
+          :index-path="selected?.file.path"
+          :index-action="selected?.staged ? GitIndexAction.unstage : GitIndexAction.stage"
+          :index-disabled="busy || loading || diffLoading"
           :review-source="reviewSource"
           :error="diffError"
           @close="emit('close')"
+          @change-index="(target, action) => emit('changeIndex', target, action)"
         />
         <p
           v-if="error"

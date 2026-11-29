@@ -37,6 +37,8 @@ export function nextChangeAfterIndex(
       case GitIndexScope.paths:
         return paths!.has(entry.file.path);
       case GitIndexScope.file:
+      case GitIndexScope.hunk:
+      case GitIndexScope.selection:
         return entry.file.path === operation.path;
       case GitIndexScope.directory:
         return entry.file.path.startsWith(`${operation.path}/`);

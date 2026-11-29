@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, inject, watch } from 'vue';
-import type { FileDiffResponse } from '@glink/protocol/git';
+import { GitIndexAction, type FileDiffResponse, type GitLineRange } from '@glink/protocol/git';
+import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.ts';
 import { diffSelectionMatches, type DiffSelection } from '../../diff/diff-selection.js';
 import { reviewScopeKeySymbol } from '../../review/review-scope.js';
 import { useReviewStore } from '../../review/review-store.js';
@@ -11,8 +12,14 @@ const props = defineProps<{
   diff?: FileDiffResponse;
   error?: string;
   reviewSource?: ReviewSource;
+  indexPath?: string;
+  indexAction?: GitIndexAction;
+  indexDisabled?: boolean;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{
+  close: [];
+  changeIndex: [target: GitIndexTarget, action: GitIndexAction];
+}>();
 const DiffView = defineAsyncComponent(() => import('../diff-view.vue'));
 const scope = inject(reviewScopeKeySymbol, undefined);
 const review = scope ? useReviewStore() : undefined;
@@ -34,6 +41,9 @@ const quoteChanged = computed(() => props.diff && requestedQuote.value
   && !diffSelectionMatches(requestedQuote.value.quote.selection,
     props.diff.original,
     props.diff.modified));
+const hunkAction = computed(() => props.indexPath && props.indexAction
+  ? props.indexAction === GitIndexAction.stage ? '暂存此块' : '取消暂存此块'
+  : undefined);
 const focusRequest = computed(() => props.diff && requestedQuote.value && !quoteChanged.value
   ? {
     id: requestedQuote.value.id,
@@ -57,6 +67,32 @@ function commentSelection(selection: DiffSelection) {
 
 function openAnnotation(id: string) {
   review!.editComment(scope!.value, id);
+}
+
+function changeHunk(hunkIndex: number) {
+  const patch = props.diff?.indexPatch;
+  if (props.indexDisabled || props.error || !props.indexPath || !props.indexAction || !patch) {
+    return;
+  }
+  emit('changeIndex', {
+    scope: GitIndexScope.hunk,
+    path: props.indexPath,
+    fingerprint: patch.fingerprint,
+    hunkIndex,
+  }, props.indexAction);
+}
+
+function changeSelection(ranges: GitLineRange[]) {
+  const patch = props.diff?.indexPatch;
+  if (props.indexDisabled || props.error || !props.indexPath || !props.indexAction || !patch) {
+    return;
+  }
+  emit('changeIndex', {
+    scope: GitIndexScope.selection,
+    path: props.indexPath,
+    fingerprint: patch.fingerprint,
+    ranges,
+  }, props.indexAction);
 }
 </script>
 
@@ -96,6 +132,13 @@ function openAnnotation(id: string) {
       :commentable="!!scope && !!reviewSource"
       :annotations="annotations"
       :focus-request="focusRequest"
+      :hunks="diff.indexPatch?.hunks"
+      :changes="diff.indexPatch?.changes"
+      :index-action="diff.indexPatch ? indexAction : undefined"
+      :hunk-action="hunkAction"
+      :hunk-action-disabled="indexDisabled || !!error"
+      @apply-hunk="changeHunk"
+      @apply-selection="changeSelection"
       @comment-selection="commentSelection"
       @open-annotation="openAnnotation"
     />

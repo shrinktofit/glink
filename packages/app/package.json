@@ -23,6 +23,7 @@
     "test": "tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
+    "@glink/utils": "workspace:*",
     "@glink/protocol": "workspace:*",
     "@glink/extension-github": "workspace:*",
     "@glink/extension-gitlab": "workspace:*",
