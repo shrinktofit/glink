@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { GitRepoService } from '../../git/git-repo-service';
-import { appKey } from '../../app-context';
-import { RouteName } from '../../router';
+import { GitRepoService } from '../../git/git-repo-service.js';
+import { appKey } from '../../app-context.js';
+import { RouteName } from '../../router.js';
 import GitRepositoryView from './git-repository-view.vue';
 
 const props = defineProps<{ worktreePath: string }>();

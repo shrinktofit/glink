@@ -1,6 +1,6 @@
 import { useStorage } from '@vueuse/core';
 import { defineStore } from 'pinia';
-import { equalExpansionState, type ExpansionState } from './expansion-state';
+import { equalExpansionState, type ExpansionState } from './expansion-state.js';
 
 interface SavedExpansionState {
   key: string;

@@ -1,4 +1,4 @@
-import { readJsonEvents } from '../read-json-events';
+import { readJsonEvents } from '../read-json-events.js';
 import {
   worktreeDeletionPath,
   type WorktreeDeletionPlan,
@@ -24,7 +24,7 @@ import {
   type BaselineRefComparison,
   type ProjectBaseline,
 } from '@glink/protocol/workspace';
-import { ProjectDisableConfirmationError } from './project-disable-confirmation-error';
+import { ProjectDisableConfirmationError } from './project-disable-confirmation-error.js';
 
 export class WorkspaceService {
   static catalog(signal?: AbortSignal) {

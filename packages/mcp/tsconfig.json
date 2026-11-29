@@ -1,15 +1,12 @@
 {
-  "extends": "@glink/workflow/tsconfig/lib",
-  "include": [
-    "src"
-  ],
+  "extends": "@shrinktofit/tsconfigs/presets/production",
   "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "lib",
-    "emitDeclarationOnly": true,
-    "allowImportingTsExtensions": true,
+    "lib": [
+      "ESNext"
+    ],
     "types": [
       "node"
-    ]
+    ],
+    "emitDeclarationOnly": true
   }
 }

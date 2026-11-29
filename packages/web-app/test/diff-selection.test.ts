@@ -3,7 +3,7 @@ import {
   captureDiffSelection,
   diffSelectionMatches,
   DiffSide,
-} from '../src/diff/diff-selection';
+} from '../src/diff/diff-selection.ts';
 
 describe('Code snapshots captured from a diff selection', () => {
   it('captures the complete replacement on both sides and the exact selected text', () => {

@@ -1,4 +1,4 @@
-import type { GitIndexTarget } from '../git/git-index-target';
+import type { GitIndexTarget } from '../git/git-index-target.js';
 
 export type WorkspaceIndexTarget = GitIndexTarget & { projectId: string };
 

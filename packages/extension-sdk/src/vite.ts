@@ -5,7 +5,7 @@ export function extensionViteConfig(): UserConfig {
   return defineConfig({
     build: {
       target: 'node26',
-      outDir: 'lib',
+      outDir: 'dist',
       minify: false,
       sourcemap: true,
       lib: {

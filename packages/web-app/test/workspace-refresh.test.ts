@@ -10,7 +10,7 @@ import type {
   WorkspaceDocument,
   WorkspaceProjectStatus,
 } from '@glink/protocol/workspace';
-import { appKey } from '../src/app-context';
+import { appKey } from '../src/app-context.ts';
 import WorkspaceRouteView from '../src/components/workspace/workspace-route-view.vue';
 import WorkspacePage from '../src/components/workspace/workspace-page.vue';
 import WorkspaceOutline from '../src/components/workspace/workspace-outline.vue';

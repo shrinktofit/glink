@@ -56,7 +56,7 @@ describe('Glink MCP process with an independently started backend', () => {
     transport = new StdioClientTransport({
       command: execPath,
       args: [
-        fileURLToPath(new URL('../lib/main.js', import.meta.url)),
+        fileURLToPath(new URL('../dist/main.js', import.meta.url)),
         '--backend-url',
         backendUrl,
       ],

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
 import { commitGraphLimit, type GitCommit, type GitWorktree } from '@glink/protocol/git';
-import type { GitReferenceLabel } from './git-navigation';
-import { gitRepoServiceKey } from '../../git/git-repo-service';
+import type { GitReferenceLabel } from './git-navigation.js';
+import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import GitCommitContextMenu from './git-commit-context-menu.vue';
 
 const props = withDefaults(defineProps<{

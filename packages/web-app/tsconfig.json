@@ -1,17 +1,16 @@
 {
-  "extends": "@glink/workflow/tsconfig/basic",
-  "include": [
-    "src"
-  ],
+  "extends": "@shrinktofit/tsconfigs/presets/production",
   "compilerOptions": {
     "lib": [
-      "ES2022",
+      "ESNext",
       "DOM",
       "DOM.Iterable"
     ],
-    "noEmit": true,
     "types": [
       "vite/client"
-    ]
+    ],
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": false,
+    "skipLibCheck": true
   }
 }

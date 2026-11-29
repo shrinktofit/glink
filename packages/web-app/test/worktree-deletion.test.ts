@@ -5,7 +5,7 @@ import {
   type WorktreeDeletionProgress,
   type WorktreeDeletionResult,
 } from '@glink/protocol/git';
-import { WorkspaceService } from '../src/workspace/workspace-service';
+import { WorkspaceService } from '../src/workspace/workspace-service.ts';
 
 describe('Worktree deletion progress over HTTP', () => {
   afterEach(() => {

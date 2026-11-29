@@ -16,7 +16,7 @@
     "test": "tsc -b test/tsconfig.json && vitest run"
   },
   "devDependencies": {
-    "@glink/workflow": "workspace:*",
+    "@shrinktofit/tsconfigs": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

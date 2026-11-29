@@ -3,10 +3,10 @@ import { computed, inject, ref } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
 import type { GitReference, RepositoryOverview } from '@glink/protocol/git';
-import { appKey } from '../../app-context';
+import { appKey } from '../../app-context.js';
 import FileTree from '../file-tree.vue';
 import TreeDisclosure from '../tree-disclosure.vue';
-import { GitView } from './git-navigation';
+import { GitView } from './git-navigation.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
 
 const props = defineProps<{

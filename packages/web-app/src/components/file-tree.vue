@@ -14,15 +14,15 @@ import {
   sortedFileTreeNodes,
   type FileTreeEntry,
   type FileTreeNode,
-} from './file-tree';
+} from './file-tree.js';
 import {
   createFileTreeSelection,
   fileTreeSelectionKey,
   fileTreeSelectionScopeKey,
   type FileTreeSelectionEntry,
-} from './file-tree-selection';
+} from './file-tree-selection.js';
 import TreeDisclosure from './tree-disclosure.vue';
-import { useExpansionState } from '../ui-state/use-expansion-state';
+import { useExpansionState } from '../ui-state/use-expansion-state.js';
 
 const props = withDefaults(defineProps<{
   items: readonly T[];

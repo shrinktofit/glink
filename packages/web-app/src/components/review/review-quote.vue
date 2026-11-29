@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { DiffSide } from '../../diff/diff-selection';
-import { reviewComparisonLabels, type ReviewQuote } from '../../review/review-types';
+import { DiffSide } from '../../diff/diff-selection.js';
+import { reviewComparisonLabels, type ReviewQuote } from '../../review/review-types.js';
 
 defineProps<{ quote: ReviewQuote; changed?: boolean }>();
 const emit = defineEmits<{ locate: [] }>();

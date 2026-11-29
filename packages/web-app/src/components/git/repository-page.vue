@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { inject } from 'vue';
-import { appKey } from '../../app-context';
+import { appKey } from '../../app-context.js';
 import GitWorktreePanel from './git-worktree-panel.vue';
-import { useRecentEntriesStore } from '../../ui-state/recent-entries-store';
+import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
 const app = inject(appKey)!;
 const recents = useRecentEntriesStore();
 defineProps<{ worktreePath: string }>();

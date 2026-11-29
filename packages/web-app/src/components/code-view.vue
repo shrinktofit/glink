@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { editor } from 'monaco-editor/editor';
-import '../monaco-setup';
+import '../monaco-setup.js';
 const props = defineProps<{ content: string }>();
 const container = useTemplateRef<HTMLDivElement>('container');
 let codeEditor: editor.IStandaloneCodeEditor | undefined;

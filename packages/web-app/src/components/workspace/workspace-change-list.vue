@@ -4,16 +4,16 @@ import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
 import DiffTree from '../diff-tree.vue';
 import TreeDisclosure from '../tree-disclosure.vue';
-import { useExpansionState } from '../../ui-state/use-expansion-state';
-import { useExpansionStateStore } from '../../ui-state/expansion-state-store';
-import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key';
-import { GitIndexScope } from '../../git/git-index-target';
+import { useExpansionState } from '../../ui-state/use-expansion-state.js';
+import { useExpansionStateStore } from '../../ui-state/expansion-state-store.js';
+import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key.js';
+import { GitIndexScope } from '../../git/git-index-target.js';
 import type {
   PendingWorkspaceIndex,
   WorkspaceIndexTarget,
-} from '../../workspace/workspace-index-target';
-import { workspaceChangeGroups } from '../../workspace/workspace-change-groups';
-import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection';
+} from '../../workspace/workspace-index-target.js';
+import { workspaceChangeGroups } from '../../workspace/workspace-change-groups.js';
+import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection.js';
 const props = defineProps<{
   workspace: WorkspaceDocument;
   projectIds: readonly string[];

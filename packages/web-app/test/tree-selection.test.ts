@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TreeSelection } from '../src/components/tree-selection';
+import { TreeSelection } from '../src/components/tree-selection.ts';
 
 describe('Desktop tree selection in visible row order', () => {
   const rows = [

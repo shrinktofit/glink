@@ -1,9 +1,20 @@
 {
-  "extends": "@glink/workflow/tsconfig/basic",
-  "include": ["./**/*.ts"],
+  "extends": "@shrinktofit/tsconfigs/presets/test",
   "compilerOptions": {
-    "noEmit": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node", "vite/client"]
-  }
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "skipLibCheck": true
+  },
+  "references": [
+    {
+      "path": ".."
+    }
+  ]
 }

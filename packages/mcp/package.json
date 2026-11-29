@@ -4,16 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && tsc -b",
-    "start": "node lib/main.js",
-    "test": "node --run build && tsc -b test/tsconfig.json && vitest run"
+    "build": "tsc -b && vite build",
+    "start": "node dist/main.js",
+    "test": "tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
     "@glink/protocol": "workspace:*",
     "@modelcontextprotocol/server": "2.4.0"
   },
   "devDependencies": {
-    "@glink/workflow": "workspace:*",
+    "@shrinktofit/tsconfigs": "catalog:",
     "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
@@ -21,9 +21,12 @@
     "vitest": "catalog:"
   },
   "bin": {
-    "glink-mcp": "./lib/main.js"
+    "glink-mcp": "./dist/main.js"
   },
   "exports": {
-    "./server": "./lib/server.js"
+    "./server": {
+      "types": "./lib/server.d.ts",
+      "default": "./dist/server.js"
+    }
   }
 }

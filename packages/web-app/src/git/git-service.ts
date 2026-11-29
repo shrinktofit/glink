@@ -33,8 +33,8 @@ import {
   type BranchDeletionProgress,
   type BranchDeletionResult,
 } from '@glink/protocol/git';
-import { GitCheckoutError } from './git-checkout-error';
-import { readJsonEvents } from '../read-json-events';
+import { GitCheckoutError } from './git-checkout-error.js';
+import { readJsonEvents } from '../read-json-events.js';
 import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
 
 export class GitService {

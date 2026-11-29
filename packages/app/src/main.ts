@@ -34,11 +34,11 @@ try {
         ...options,
         glinkVersion: app.getVersion(),
         glinkHome: join(homedir(), '.glink'),
-        webRoot: join(app.getAppPath(), 'lib/web'),
+        webRoot: join(app.getAppPath(), 'dist/web'),
         cacheFrontendFiles: app.isPackaged,
         extensionDirectories: builtinExtensionRegistry,
         iconPath: join(app.getAppPath(), 'assets/icon.png'),
-        preloadPath: join(app.getAppPath(), 'lib/preload.cjs'),
+        preloadPath: join(app.getAppPath(), 'dist/preload.cjs'),
       });
     });
     app.on('second-instance', (_event, argv) => {

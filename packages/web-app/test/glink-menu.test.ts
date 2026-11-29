@@ -2,8 +2,8 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appKey } from '../src/app-context';
-import { RouteName } from '../src/router';
+import { appKey } from '../src/app-context.ts';
+import { RouteName } from '../src/router.ts';
 import GlinkMenu from '../src/components/glink-menu.vue';
 
 enableAutoUnmount(afterEach);

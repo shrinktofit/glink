@@ -6,8 +6,8 @@ import {
   type GitCheckoutPlan,
   type GitCheckoutResult,
 } from '@glink/protocol/git';
-import { gitRepoServiceKey } from '../../git/git-repo-service';
-import { GitCheckoutError } from '../../git/git-checkout-error';
+import { gitRepoServiceKey } from '../../git/git-repo-service.js';
+import { GitCheckoutError } from '../../git/git-checkout-error.js';
 
 // The caller supplies the checkout action; protection and backup UI are shared by all targets.
 const props = defineProps<{

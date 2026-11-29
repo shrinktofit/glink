@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useReviewStore } from '../../review/review-store';
+import { useReviewStore } from '../../review/review-store.js';
 const review = useReviewStore();
 </script>
 

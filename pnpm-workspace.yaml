@@ -2,6 +2,7 @@ packages:
   - 'packages/*'
 
 catalog:
+  '@shrinktofit/tsconfigs': '^0.0.2'
   '@vueuse/core': '^15.0.0'
   'pinia': '^4.1.0'
   'diff': '^9.0.0'

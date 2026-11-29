@@ -2,14 +2,14 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureDiffSelection, DiffSide } from '../src/diff/diff-selection';
-import { useReviewStore } from '../src/review/review-store';
+import { captureDiffSelection, DiffSide } from '../src/diff/diff-selection.ts';
+import { useReviewStore } from '../src/review/review-store.ts';
 import {
   ReviewComparison,
   ReviewScopeKind,
   type ReviewQuote,
   type ReviewScope,
-} from '../src/review/review-types';
+} from '../src/review/review-types.ts';
 
 const scope: ReviewScope = { kind: ReviewScopeKind.workspace, id: 'review', name: 'Review' };
 

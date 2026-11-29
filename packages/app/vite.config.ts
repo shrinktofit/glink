@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const output = join(root, 'lib');
+const output = join(root, 'dist');
 
 export default defineConfig({
   plugins: [{
@@ -22,7 +22,7 @@ export default defineConfig({
       fileName: (_format, name) => `${name}.js`,
     },
     minify: false,
-    outDir: 'lib',
+    outDir: 'dist',
     sourcemap: true,
     rollupOptions: {
       external: [

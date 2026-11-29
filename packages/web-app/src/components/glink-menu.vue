@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { inject, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { RouteName } from '../router';
-import { appKey } from '../app-context';
-import type { WindowControls } from '../native-window';
+import { RouteName } from '../router.js';
+import { appKey } from '../app-context.js';
+import type { WindowControls } from '../native-window.js';
 const open = ref(false);
 const app = inject(appKey)!;
 const route = useRoute();

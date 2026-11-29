@@ -7,7 +7,7 @@ import {
   type InjectionKey,
   type MaybeRefOrGetter,
 } from 'vue';
-import { TreeSelection } from './tree-selection';
+import { TreeSelection } from './tree-selection.js';
 
 interface SelectionGroup {
   visibleKeys: readonly string[];

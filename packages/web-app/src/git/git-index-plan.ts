@@ -1,8 +1,8 @@
 import { GitIndexAction } from '@glink/protocol/git';
-import { fileTreeItemsInOrder } from '../components/file-tree';
-import type { FileTreeSelectionEntry } from '../components/file-tree-selection';
-import type { GitChangeGroup } from './git-change-group';
-import type { GitIndexBatch } from './git-index-target';
+import { fileTreeItemsInOrder } from '../components/file-tree.js';
+import type { FileTreeSelectionEntry } from '../components/file-tree-selection.js';
+import type { GitChangeGroup } from './git-change-group.js';
+import type { GitIndexBatch } from './git-index-target.js';
 
 /** Expand selected folders against source changes, once per file and per worktree. */
 export function planGitIndexSelection(

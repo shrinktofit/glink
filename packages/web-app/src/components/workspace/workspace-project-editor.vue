@@ -8,7 +8,7 @@ import {
   type WorkspaceDocument,
   type WorkspaceProject,
 } from '@glink/protocol/workspace';
-import type { WorkspaceService } from '../../workspace/workspace-service';
+import type { WorkspaceService } from '../../workspace/workspace-service.js';
 import GitRefSelect from '../git/git-ref-select.vue';
 import WorkspaceBaselineEditor from './workspace-baseline-editor.vue';
 const props = defineProps<{

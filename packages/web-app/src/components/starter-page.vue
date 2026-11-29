@@ -3,14 +3,14 @@ import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'v
 import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
-import { appKey } from '../app-context';
-import { RouteName } from '../router';
+import { appKey } from '../app-context.js';
+import { RouteName } from '../router.js';
 import {
   RecentEntryKind,
   recentEntryKey,
   useRecentEntriesStore,
   type RecentEntry,
-} from '../ui-state/recent-entries-store';
+} from '../ui-state/recent-entries-store.js';
 import StarterEntryIcon from './starter-entry-icon.vue';
 
 interface RecentRow {

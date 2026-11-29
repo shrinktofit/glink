@@ -1,13 +1,16 @@
 {
-  "extends": "@glink/workflow/tsconfig/basic",
-  "include": [
-    "."
-  ],
+  "extends": "@shrinktofit/tsconfigs/presets/test",
   "compilerOptions": {
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
+    "lib": [
+      "ESNext"
+    ],
     "types": [
       "node"
     ]
-  }
+  },
+  "references": [
+    {
+      "path": ".."
+    }
+  ]
 }

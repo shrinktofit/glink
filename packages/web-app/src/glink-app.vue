@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { inject } from 'vue';
-import { appKey } from './app-context';
+import { appKey } from './app-context.js';
 import WorktreeDeleteDialog from './components/git/worktree-delete-dialog.vue';
 import { RouterView, useRoute } from 'vue-router';
-import { RouteName } from './router';
+import { RouteName } from './router.js';
 import GlinkMenu from './components/glink-menu.vue';
 import ReviewLauncher from './components/review/review-launcher.vue';
 import ReviewPanel from './components/review/review-panel.vue';
 import ReviewCommentDialog from './components/review/review-comment-dialog.vue';
-import { useReviewStore } from './review/review-store';
+import { useReviewStore } from './review/review-store.js';
 const route = useRoute();
 const app = inject(appKey)!;
 const review = useReviewStore();

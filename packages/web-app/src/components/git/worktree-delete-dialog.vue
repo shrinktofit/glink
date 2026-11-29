@@ -10,10 +10,10 @@ import {
   type WorktreeDeletionResult,
   type WorktreeDeletionProgress,
 } from '@glink/protocol/git';
-import { appKey } from '../../app-context';
-import { RouteName } from '../../router';
+import { appKey } from '../../app-context.js';
+import { RouteName } from '../../router.js';
 import PreflightChecks from '../preflight-checks.vue';
-import { useRecentEntriesStore } from '../../ui-state/recent-entries-store';
+import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
 
 const props = defineProps<{ path: string }>();
 const emit = defineEmits<{ close: [] }>();

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, ref, useTemplateRef } from 'vue';
 import { RouterLink } from 'vue-router';
-import { appKey } from '../../app-context';
-import { RouteName } from '../../router';
+import { appKey } from '../../app-context.js';
+import { RouteName } from '../../router.js';
 import {
   WorkspaceConnectionKind,
   type WorkspaceDocument,
@@ -10,13 +10,13 @@ import {
   type WorkspaceProjectStatus,
   type ProjectDisableConfirmation,
 } from '@glink/protocol/workspace';
-import type { WorkspaceService } from '../../workspace/workspace-service';
+import type { WorkspaceService } from '../../workspace/workspace-service.js';
 import WorkspaceProjectEditor from './workspace-project-editor.vue';
 import WorkspaceProjectDisableDialog from './workspace-project-disable-dialog.vue';
 import WorktreeStateIcon, { WorktreeState } from './worktree-state-icon.vue';
 import {
   ProjectDisableConfirmationError,
-} from '../../workspace/project-disable-confirmation-error';
+} from '../../workspace/project-disable-confirmation-error.js';
 const props = defineProps<{
   workspace: WorkspaceDocument;
   statuses: WorkspaceProjectStatus[];

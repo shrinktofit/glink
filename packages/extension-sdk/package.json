@@ -20,7 +20,7 @@
     "@glink/protocol": "workspace:*"
   },
   "devDependencies": {
-    "@glink/workflow": "workspace:*",
+    "@shrinktofit/tsconfigs": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

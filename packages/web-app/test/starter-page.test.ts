@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-import './setup-vuetify';
+import './setup-vuetify.ts';
 import { createPinia } from 'pinia';
 import { shallowRef } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appKey } from '../src/app-context';
-import { RouteName } from '../src/router';
+import { appKey } from '../src/app-context.ts';
+import { RouteName } from '../src/router.ts';
 import StarterPage from '../src/components/starter-page.vue';
-import { useRecentEntriesStore } from '../src/ui-state/recent-entries-store';
+import { useRecentEntriesStore } from '../src/ui-state/recent-entries-store.ts';
 
 enableAutoUnmount(afterEach);
 

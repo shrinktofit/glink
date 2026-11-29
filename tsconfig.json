@@ -1,15 +1,12 @@
 {
-  "extends": "@glink/workflow/tsconfig/basic",
+  "extends": "@shrinktofit/tsconfigs/presets/tooling",
   "include": [
     "eslint.config.ts",
     "packages/app/index.ts",
-    "packages/*/*.config.ts"
+    "packages/*/*.config.ts",
+    "packages/*/scripts/**/*.ts"
   ],
   "compilerOptions": {
-    "rootDir": ".",
-    "noEmit": true,
-    "types": [
-      "node"
-    ]
+    "skipLibCheck": true
   }
 }

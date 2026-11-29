@@ -1,9 +1,9 @@
-import { DiffSide } from '../diff/diff-selection';
+import { DiffSide } from '../diff/diff-selection.js';
 import {
   reviewComparisonLabels,
   type ReviewComment,
   type ReviewScope,
-} from './review-types';
+} from './review-types.js';
 
 function codeBlock(content: string) {
   const runs = content.match(/`+/g) ?? [];

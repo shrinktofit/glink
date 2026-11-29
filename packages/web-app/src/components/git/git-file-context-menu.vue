@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { GitIndexAction } from '@glink/protocol/git';
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
-import { copyText } from '../../copy-text';
+import { copyText } from '../../copy-text.js';
 const props = defineProps<{
   paths: ReadonlyArray<{ path: string; repoPath: string }>;
   x: number;

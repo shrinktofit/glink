@@ -1,6 +1,6 @@
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
-import { fileTreeItemsInOrder } from '../components/file-tree';
-import { GitIndexScope, type GitIndexTarget } from './git-index-target';
+import { fileTreeItemsInOrder } from '../components/file-tree.js';
+import { GitIndexScope, type GitIndexTarget } from './git-index-target.js';
 
 export interface GitChangeEntry {
   worktreePath: string;

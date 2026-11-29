@@ -1,6 +1,6 @@
 import { shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import { equalExpansionState, type ExpansionState } from './expansion-state';
-import { useExpansionStateStore } from './expansion-state-store';
+import { equalExpansionState, type ExpansionState } from './expansion-state.js';
+import { useExpansionStateStore } from './expansion-state-store.js';
 
 /** Own a live view's state; persisted snapshots can be evicted without resetting the live view. */
 export function useExpansionState(

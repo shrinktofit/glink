@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
-import { useReviewStore } from '../../review/review-store';
+import { useReviewStore } from '../../review/review-store.js';
 import ReviewQuoteView from './review-quote.vue';
 
 const review = useReviewStore();

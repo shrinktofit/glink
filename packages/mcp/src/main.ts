@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { createGlinkMcpServer } from './server.ts';
+import { createGlinkMcpServer } from './server.js';
 
 const { values } = parseArgs({
   options: {

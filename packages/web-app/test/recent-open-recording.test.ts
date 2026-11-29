@@ -5,11 +5,11 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RepositoryOverview } from '@glink/protocol/git';
-import { appKey } from '../src/app-context';
+import { appKey } from '../src/app-context.ts';
 import RepositoryPage from '../src/components/git/repository-page.vue';
 import WorkspaceRouteView from '../src/components/workspace/workspace-route-view.vue';
-import { GitService } from '../src/git/git-service';
-import { RecentEntryKind, useRecentEntriesStore } from '../src/ui-state/recent-entries-store';
+import { GitService } from '../src/git/git-service.ts';
+import { RecentEntryKind, useRecentEntriesStore } from '../src/ui-state/recent-entries-store.ts';
 
 enableAutoUnmount(afterEach);
 afterEach(() => vi.restoreAllMocks());

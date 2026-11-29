@@ -2,11 +2,11 @@
 import { GitDiffType, GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import { computed, ref, watch } from 'vue';
 import FileTree from './file-tree.vue';
-import { fileTreePathsOverlap } from './file-tree';
-import type { FileTreeSelectionEntry } from './file-tree-selection';
-import type { GitChangeGroup } from '../git/git-change-group';
-import type { GitIndexBatch } from '../git/git-index-target';
-import { planGitIndexSelection } from '../git/git-index-plan';
+import { fileTreePathsOverlap } from './file-tree.js';
+import type { FileTreeSelectionEntry } from './file-tree-selection.js';
+import type { GitChangeGroup } from '../git/git-change-group.js';
+import type { GitIndexBatch } from '../git/git-index-target.js';
+import { planGitIndexSelection } from '../git/git-index-plan.js';
 import GitFileContextMenu from './git/git-file-context-menu.vue';
 defineOptions({ inheritAttrs: false });
 

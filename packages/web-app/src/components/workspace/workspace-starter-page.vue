@@ -2,8 +2,8 @@
 import { inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import type { WorkspaceSummary } from '@glink/protocol/workspace';
-import { appKey } from '../../app-context';
-import { RouteName } from '../../router';
+import { appKey } from '../../app-context.js';
+import { RouteName } from '../../router.js';
 const app = inject(appKey)!;
 const router = useRouter();
 const catalog = app.catalog;

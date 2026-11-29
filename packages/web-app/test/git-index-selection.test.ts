@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GitDiffType, GitIndexAction, type GitFileChange } from '@glink/protocol/git';
-import { GitIndexScope } from '../src/git/git-index-target';
-import { nextChangeAfterIndex, orderGitChanges } from '../src/git/git-index-selection';
+import { GitIndexScope } from '../src/git/git-index-target.ts';
+import { nextChangeAfterIndex, orderGitChanges } from '../src/git/git-index-selection.ts';
 
 const worktreePath = '/primary';
 const change = (path: string): GitFileChange => ({ path, type: GitDiffType.modified });

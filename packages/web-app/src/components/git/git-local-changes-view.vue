@@ -11,9 +11,9 @@ import SplitPane from '../split-pane.vue';
 import GitChangeList from './git-change-list.vue';
 import GitCommitForm from './git-commit-form.vue';
 import GitFileDiff from './git-file-diff.vue';
-import type { GitIndexTarget } from '../../git/git-index-target';
-import type { FileTreeSelectionScope } from '../file-tree-selection';
-import type { ReviewSource } from '../../review/review-types';
+import type { GitIndexTarget } from '../../git/git-index-target.js';
+import type { FileTreeSelectionScope } from '../file-tree-selection.js';
+import type { ReviewSource } from '../../review/review-types.js';
 
 defineProps<{
   status: WorktreeStatus;

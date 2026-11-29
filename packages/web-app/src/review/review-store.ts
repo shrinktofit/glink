@@ -10,8 +10,8 @@ import {
   type ReviewDraft,
   type ReviewQuote,
   type ReviewScope,
-} from './review-types';
-import { formatReviewMessage } from './review-message';
+} from './review-types.js';
+import { formatReviewMessage } from './review-message.js';
 
 function newReviewId() {
   // getRandomValues also works over plain HTTP on a LAN, unlike randomUUID.

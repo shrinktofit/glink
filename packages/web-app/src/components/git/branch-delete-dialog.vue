@@ -6,7 +6,7 @@ import {
   type BranchDeletionPlan,
   type BranchDeletionProgress,
 } from '@glink/protocol/git';
-import { gitRepoServiceKey } from '../../git/git-repo-service';
+import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import PreflightChecks from '../preflight-checks.vue';
 
 const props = defineProps<{ branch: string }>();

@@ -2,10 +2,10 @@
 import { inject, onWatcherCleanup, ref, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
-import { appKey } from '../../app-context';
-import { RouteName } from '../../router';
+import { appKey } from '../../app-context.js';
+import { RouteName } from '../../router.js';
 import WorkspacePage from './workspace-page.vue';
-import { useRecentEntriesStore } from '../../ui-state/recent-entries-store';
+import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
 
 const props = defineProps<{ name: string }>();
 const app = inject(appKey)!;

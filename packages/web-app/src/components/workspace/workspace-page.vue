@@ -18,15 +18,15 @@ import type {
   WorkspaceChangesSnapshot,
 } from '@glink/protocol/workspace';
 import { WorkspaceConnectionKind } from '@glink/protocol/workspace';
-import { appKey } from '../../app-context';
-import { gitIndexPendingPaths, GitIndexScope } from '../../git/git-index-target';
+import { appKey } from '../../app-context.js';
+import { gitIndexPendingPaths, GitIndexScope } from '../../git/git-index-target.js';
 import type {
   PendingWorkspaceIndex,
   WorkspaceIndexTarget,
-} from '../../workspace/workspace-index-target';
-import { nextChangeAfterIndex, orderGitChanges } from '../../git/git-index-selection';
-import { workspaceChangeGroups } from '../../workspace/workspace-change-groups';
-import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-selection';
+} from '../../workspace/workspace-index-target.js';
+import { nextChangeAfterIndex, orderGitChanges } from '../../git/git-index-selection.js';
+import { workspaceChangeGroups } from '../../workspace/workspace-change-groups.js';
+import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-selection.js';
 import GitFileDiff from '../git/git-file-diff.vue';
 import SplitPane from '../split-pane.vue';
 import WorkspaceOutline from './workspace-outline.vue';
@@ -35,8 +35,8 @@ import WorkspaceChangeList from './workspace-change-list.vue';
 import WorkspaceCommitForm from './workspace-commit-form.vue';
 import WorkspaceCommitDetail from './workspace-commit-detail.vue';
 import WorkspaceHistory from './workspace-history.vue';
-import { provideReviewScope } from '../../review/review-scope';
-import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types';
+import { provideReviewScope } from '../../review/review-scope.js';
+import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types.js';
 const workspace = defineModel<WorkspaceDocument>({ required: true });
 const app = inject(appKey)!;
 const service = app.workspaceService;

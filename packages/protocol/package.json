@@ -25,7 +25,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@glink/workflow": "workspace:*",
+    "@shrinktofit/tsconfigs": "catalog:",
     "@types/semver": "catalog:",
     "typescript": "catalog:"
   }

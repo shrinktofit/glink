@@ -11,23 +11,23 @@ import type {
   GitCheckoutInput,
   GitCheckoutResult,
 } from '@glink/protocol/git';
-import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service';
+import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service.js';
 import {
   gitIndexPendingPaths,
   GitIndexScope,
   type GitIndexTarget,
-} from '../../git/git-index-target';
-import { nextChangeAfterIndex, orderGitChanges } from '../../git/git-index-selection';
-import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-selection';
+} from '../../git/git-index-target.js';
+import { nextChangeAfterIndex, orderGitChanges } from '../../git/git-index-selection.js';
+import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-selection.js';
 import SplitPane from '../split-pane.vue';
 import GitHistoryView from './git-history-view.vue';
 import GitLocalChangesView from './git-local-changes-view.vue';
 import GitCheckoutDialog from './git-checkout-dialog.vue';
 import BranchDeleteDialog from './branch-delete-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
-import { GitView } from './git-navigation';
-import { provideReviewScope } from '../../review/review-scope';
-import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types';
+import { GitView } from './git-navigation.js';
+import { provideReviewScope } from '../../review/review-scope.js';
+import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types.js';
 
 const props = defineProps<{ repo: GitRepoService; canGoBack: boolean }>();
 const emit = defineEmits<{

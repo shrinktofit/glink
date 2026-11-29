@@ -3,15 +3,15 @@ import { onBeforeUnmount, onMounted, onWatcherCleanup, useTemplateRef, watch } f
 import { diffLines } from 'diff';
 import { editor, KeyCode, KeyMod, Range, type IDisposable } from 'monaco-editor/editor';
 import 'monaco-editor/features/diffEditor/register';
-import '../monaco-setup';
-import { DiffLineCommentWidget } from '../diff/diff-line-comment-widget';
+import '../monaco-setup.js';
+import { DiffLineCommentWidget } from '../diff/diff-line-comment-widget.js';
 import {
   captureDiffSelection,
   DiffSide,
   type DiffAnnotation,
   type DiffFocusRequest,
   type DiffSelection,
-} from '../diff/diff-selection';
+} from '../diff/diff-selection.js';
 
 const props = withDefaults(defineProps<{
   original: string;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, inject, onWatcherCleanup, ref, watch } from 'vue';
 import type { GitCommitTreeEntry, GitCommitFileResponse } from '@glink/protocol/git';
-import { gitRepoServiceKey } from '../../git/git-repo-service';
+import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import FileTree from '../file-tree.vue';
 import SplitPane from '../split-pane.vue';
 const props = defineProps<{ sha: string }>();

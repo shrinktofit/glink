@@ -6,9 +6,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
-import preloadConfig from '../vite.preload.config.ts';
 
 const execute = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -25,19 +23,12 @@ describe('Native app:// frontend, shared HTTP services and window controls', () 
     }
     try {
       await mkdir(join(directory, 'profile'));
-      await build({
-        ...preloadConfig,
-        configFile: false,
-        root: fileURLToPath(new URL('..', import.meta.url)),
-        logLevel: 'silent',
-        build: { ...preloadConfig.build, outDir: join(directory, 'runtime') },
-      });
       const env = { ...process.env };
       delete env.ELECTRON_RUN_AS_NODE;
       const { stdout, stderr } = await execute(electron, [
         fileURLToPath(new URL('fixtures/window-controls.ts', import.meta.url)),
         directory,
-        join(directory, 'runtime/preload.cjs'),
+        fileURLToPath(new URL('../dist/preload.cjs', import.meta.url)),
         '--disable-gpu',
       ], { env, windowsHide: true, timeout: 50000 }).catch((error: Error & { stdout: string }) => {
         throw new Error(`${error.message}\n${error.stdout}`, { cause: error });

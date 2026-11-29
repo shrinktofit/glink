@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
-import { useWorkspaceCommitFilterStore } from '../../ui-state/workspace-commit-filter-store';
+import { useWorkspaceCommitFilterStore } from '../../ui-state/workspace-commit-filter-store.js';
 const props = defineProps<{
   workspace: WorkspaceDocument;
   statuses: WorkspaceProjectStatus[];

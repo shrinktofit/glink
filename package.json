@@ -8,19 +8,18 @@
   },
   "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "build": "turbo run build",
+    "build": "turbo run build && tsc -b",
     "dev": "turbo watch dev",
     "start": "pnpm --filter @glink/app start",
     "start:background": "pnpm --filter @glink/app start --background",
     "deploy": "turbo run deploy:stage --filter=@glink/app",
     "pkg": "turbo run pkg --filter=@glink/app",
     "test": "turbo run test",
-    "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0"
   },
   "devDependencies": {
-    "@glink/workflow": "workspace:*",
     "@shrinktofit/eslint-config": "^0.0.19",
+    "@shrinktofit/tsconfigs": "catalog:",
     "@types/node": "catalog:",
     "eslint": "^10.9.0",
     "globals": "^17.14.0",

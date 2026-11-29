@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, inject, watch } from 'vue';
 import type { FileDiffResponse } from '@glink/protocol/git';
-import { diffSelectionMatches, type DiffSelection } from '../../diff/diff-selection';
-import { reviewScopeKeySymbol } from '../../review/review-scope';
-import { useReviewStore } from '../../review/review-store';
-import { reviewScopeKey, sameReviewSource, type ReviewSource } from '../../review/review-types';
+import { diffSelectionMatches, type DiffSelection } from '../../diff/diff-selection.js';
+import { reviewScopeKeySymbol } from '../../review/review-scope.js';
+import { useReviewStore } from '../../review/review-store.js';
+import { reviewScopeKey, sameReviewSource, type ReviewSource } from '../../review/review-types.js';
 
 const props = defineProps<{
   path?: string;

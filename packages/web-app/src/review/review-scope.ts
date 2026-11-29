@@ -1,6 +1,6 @@
 import { onScopeDispose, provide, watch, type ComputedRef, type InjectionKey } from 'vue';
-import { reviewScopeKey, type ReviewQuote, type ReviewScope } from './review-types';
-import { useReviewStore } from './review-store';
+import { reviewScopeKey, type ReviewQuote, type ReviewScope } from './review-types.js';
+import { useReviewStore } from './review-store.js';
 
 export const reviewScopeKeySymbol: InjectionKey<ComputedRef<ReviewScope>> = Symbol('Review scope');
 

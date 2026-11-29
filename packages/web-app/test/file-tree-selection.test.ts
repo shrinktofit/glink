@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createFileTreeSelection,
   fileTreeSelectionKey,
-} from '../src/components/file-tree-selection';
+} from '../src/components/file-tree-selection.ts';
 
 describe('Selected paths passed to file-tree context actions', () => {
   it('keeps tree order and group identity regardless of selection order', () => {

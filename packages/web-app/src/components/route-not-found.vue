@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router';
-import { RouteName } from '../router';
+import { RouteName } from '../router.js';
 </script>
 <template>
   <main class="not-found ws-panel">

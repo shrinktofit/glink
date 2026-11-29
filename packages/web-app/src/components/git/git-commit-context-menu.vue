@@ -3,7 +3,7 @@ import { useTemplateRef } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
 import type { GitWorktree } from '@glink/protocol/git';
-import { copyText } from '../../copy-text';
+import { copyText } from '../../copy-text.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
 
 const props = withDefaults(defineProps<{

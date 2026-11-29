@@ -2,7 +2,7 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { RecentEntryKind, useRecentEntriesStore } from '../src/ui-state/recent-entries-store';
+import { RecentEntryKind, useRecentEntriesStore } from '../src/ui-state/recent-entries-store.ts';
 
 describe('Browser-local recently opened workspaces and worktrees', () => {
   beforeEach(() => {

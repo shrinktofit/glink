@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import './setup-vuetify';
+import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,9 +8,9 @@ import {
   type GitCheckoutPlan,
   type GitCheckoutResult,
 } from '@glink/protocol/git';
-import { GitService } from '../src/git/git-service';
-import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service';
-import { GitCheckoutError } from '../src/git/git-checkout-error';
+import { GitService } from '../src/git/git-service.ts';
+import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service.ts';
+import { GitCheckoutError } from '../src/git/git-checkout-error.ts';
 import GitCheckoutDialog from '../src/components/git/git-checkout-dialog.vue';
 import CommitGraph from '../src/components/git/commit-graph.vue';
 import GitRepositoryView from '../src/components/git/git-repository-view.vue';

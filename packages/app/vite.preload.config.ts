@@ -10,7 +10,7 @@ export default defineConfig({
       fileName: () => 'preload.cjs',
     },
     minify: false,
-    outDir: 'lib',
+    outDir: 'dist',
     emptyOutDir: false,
     sourcemap: true,
     rollupOptions: { external: ['electron'] },

@@ -6,7 +6,7 @@ import {
   type GitCheckoutInput,
   type BranchDeletionProgress,
 } from '@glink/protocol/git';
-import type { GitService } from './git-service';
+import type { GitService } from './git-service.js';
 
 export const gitRepoServiceKey: InjectionKey<GitRepoService> = Symbol('gitRepoService');
 

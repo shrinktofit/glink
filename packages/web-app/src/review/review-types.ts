@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { diffSelectionSchema } from '../diff/diff-selection';
+import { diffSelectionSchema } from '../diff/diff-selection.js';
 
 export enum ReviewScopeKind {
   workspace = 'workspace',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GitDiffType, GitIndexAction, type GitFileChange } from '@glink/protocol/git';
-import { planGitIndexSelection } from '../src/git/git-index-plan';
-import type { GitChangeGroup } from '../src/git/git-change-group';
+import { planGitIndexSelection } from '../src/git/git-index-plan.ts';
+import type { GitChangeGroup } from '../src/git/git-change-group.ts';
 
 const files: GitFileChange[] = [
   { path: 'a.txt', type: GitDiffType.modified },

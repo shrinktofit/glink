@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import './setup-vuetify';
+import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitCommit } from '@glink/protocol/git';
 import CommitGraph from '../src/components/git/commit-graph.vue';
-import { GitService } from '../src/git/git-service';
-import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service';
+import { GitService } from '../src/git/git-service.ts';
+import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service.ts';
 
 enableAutoUnmount(afterEach);
 afterEach(() => {

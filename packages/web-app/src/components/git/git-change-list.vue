@@ -2,10 +2,10 @@
 import { computed, inject, provide } from 'vue';
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import DiffTree from '../diff-tree.vue';
-import { gitRepoServiceKey } from '../../git/git-repo-service';
-import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key';
-import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target';
-import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection';
+import { gitRepoServiceKey } from '../../git/git-repo-service.js';
+import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key.js';
+import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.js';
+import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection.js';
 
 const props = defineProps<{
   items: GitFileChange[];

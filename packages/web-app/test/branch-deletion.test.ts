@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import './setup-vuetify';
+import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -8,10 +8,10 @@ import {
   PreflightState,
   type BranchDeletionPlan,
 } from '@glink/protocol/git';
-import { GitService } from '../src/git/git-service';
-import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service';
-import { appKey } from '../src/app-context';
-import { GitView } from '../src/components/git/git-navigation';
+import { GitService } from '../src/git/git-service.ts';
+import { GitRepoService, gitRepoServiceKey } from '../src/git/git-repo-service.ts';
+import { appKey } from '../src/app-context.ts';
+import { GitView } from '../src/components/git/git-navigation.ts';
 import BranchDeleteDialog from '../src/components/git/branch-delete-dialog.vue';
 import GitRepositorySidebar from '../src/components/git/git-repository-sidebar.vue';
 

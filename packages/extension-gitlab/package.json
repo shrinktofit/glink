@@ -3,16 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "glink-manifest": "./lib/manifest.js",
+  "glink-manifest": "./dist/manifest.js",
   "exports": {
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
-    "!lib/**/*.map"
+    "!lib/**/*.map",
+    "dist",
+    "!dist/**/*.map"
   ],
   "scripts": {
-    "build": "vite build && tsc -b",
+    "build": "tsc -b && vite build",
     "test": "tsc -b test/tsconfig.json && vitest run"
   },
   "dependencies": {
@@ -21,7 +23,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@glink/workflow": "workspace:*",
+    "@shrinktofit/tsconfigs": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

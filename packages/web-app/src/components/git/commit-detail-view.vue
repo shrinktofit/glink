@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
 import type { FileDiffResponse, GitCommitDetail } from '@glink/protocol/git';
-import { gitRepoServiceKey } from '../../git/git-repo-service';
+import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import DiffTree from '../diff-tree.vue';
 import SplitPane from '../split-pane.vue';
 import GitCommitInfo from './git-commit-info.vue';
 import GitFileDiff from './git-file-diff.vue';
 import GitCommitFilesView from './git-commit-files-view.vue';
-import { reviewScopeKeySymbol } from '../../review/review-scope';
-import { useReviewStore } from '../../review/review-store';
+import { reviewScopeKeySymbol } from '../../review/review-scope.js';
+import { useReviewStore } from '../../review/review-store.js';
 import {
   ReviewComparison,
   reviewScopeKey,
   type ReviewSource,
-} from '../../review/review-types';
+} from '../../review/review-types.js';
 
 const props = defineProps<{ sha?: string; projectId?: string; projectName?: string }>();
 const repo = inject(gitRepoServiceKey);

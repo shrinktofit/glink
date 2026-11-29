@@ -13,7 +13,7 @@ export default defineConfig({
       fileName: (_format, name) => `${name}.js`,
     },
     minify: false,
-    outDir: 'lib',
+    outDir: 'dist',
     sourcemap: true,
     rollupOptions: {
       output: {

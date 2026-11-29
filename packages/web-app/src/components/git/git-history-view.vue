@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import type { GitCommit, GitWorktree } from '@glink/protocol/git';
-import type { GitReferenceLabel } from './git-navigation';
+import type { GitReferenceLabel } from './git-navigation.js';
 import SplitPane from '../split-pane.vue';
 import CommitGraph from './commit-graph.vue';
 import CommitDetailView from './commit-detail-view.vue';

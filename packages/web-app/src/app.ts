@@ -9,16 +9,16 @@ import '@fontsource-variable/geist/wght-italic.css';
 import '@fontsource-variable/geist-mono';
 import '@fontsource-variable/geist-mono/wght-italic.css';
 import GlinkApp from './glink-app.vue';
-import { GitService } from './git/git-service';
-import { GitRepoService, gitRepoServiceKey } from './git/git-repo-service';
+import { GitService } from './git/git-service.js';
+import { GitRepoService, gitRepoServiceKey } from './git/git-repo-service.js';
 import './styles.less';
 import './workspace/workspace-theme.less';
 import './styles/command-menu.less';
-import { appKey } from './app-context';
-import { createGlinkRouter } from './router';
-import { WorkspaceService } from './workspace/workspace-service';
-import { useWorkspaceCommitFilterStore } from './ui-state/workspace-commit-filter-store';
-import { useRecentEntriesStore } from './ui-state/recent-entries-store';
+import { appKey } from './app-context.js';
+import { createGlinkRouter } from './router.js';
+import { WorkspaceService } from './workspace/workspace-service.js';
+import { useWorkspaceCommitFilterStore } from './ui-state/workspace-commit-filter-store.js';
+import { useRecentEntriesStore } from './ui-state/recent-entries-store.js';
 
 export class App {
   static async create() {

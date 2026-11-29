@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { provide } from 'vue';
 import type { WorkspaceProject } from '@glink/protocol/workspace';
-import type { GitService } from '../../git/git-service';
-import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service';
+import type { GitService } from '../../git/git-service.js';
+import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service.js';
 import CommitDetailView from '../git/commit-detail-view.vue';
 const props = defineProps<{ project: WorkspaceProject; sha: string; gitService: GitService }>();
 provide(gitRepoServiceKey, new GitRepoService(props.gitService, props.project.worktreePath));

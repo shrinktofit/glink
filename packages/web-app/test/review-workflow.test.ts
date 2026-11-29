@@ -7,10 +7,14 @@ import GitFileDiff from '../src/components/git/git-file-diff.vue';
 import ReviewLauncher from '../src/components/review/review-launcher.vue';
 import ReviewPanel from '../src/components/review/review-panel.vue';
 import ReviewCommentDialog from '../src/components/review/review-comment-dialog.vue';
-import { captureDiffSelection, DiffSide } from '../src/diff/diff-selection';
-import { provideReviewScope } from '../src/review/review-scope';
-import { useReviewStore } from '../src/review/review-store';
-import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../src/review/review-types';
+import { captureDiffSelection, DiffSide } from '../src/diff/diff-selection.ts';
+import { provideReviewScope } from '../src/review/review-scope.ts';
+import { useReviewStore } from '../src/review/review-store.ts';
+import {
+  ReviewComparison,
+  ReviewScopeKind,
+  type ReviewSource,
+} from '../src/review/review-types.ts';
 
 enableAutoUnmount(afterEach);
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useReviewStore } from '../../review/review-store';
-import type { ReviewComment } from '../../review/review-types';
+import { useReviewStore } from '../../review/review-store.js';
+import type { ReviewComment } from '../../review/review-types.js';
 import ReviewQuoteView from './review-quote.vue';
 
 const review = useReviewStore();
