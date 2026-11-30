@@ -9,6 +9,7 @@ const props = defineProps<{
   commits: WorkspaceCommit[];
   showProjectNames: boolean;
   loading: boolean;
+  ready: boolean;
 }>();
 const selected = defineModel<WorkspaceCommit>();
 const rowHeight = 28;
@@ -98,10 +99,10 @@ const links = computed(() =>
       </button>
     </div>
     <p
-      v-else
+      v-else-if="ready || loading"
       class="ws-empty"
     >
-      {{ loading ? t('workspace.loadingCommits') : t('workspace.noCommits') }}
+      {{ ready ? t('workspace.noCommits') : t('workspace.loadingCommits') }}
     </p>
   </div>
 </template>

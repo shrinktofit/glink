@@ -59,6 +59,7 @@ const statusesReady = computed(() => workspace.value.projects.every((project) =>
 const commits = ref<WorkspaceCommit[]>([]);
 const historyErrors = ref<Array<{ projectId: string; error: string }>>([]);
 const historyLoading = ref(false);
+const historyReady = ref(false);
 const historyError = ref('');
 // Outline selection defines browsing scope independently of file and commit focus.
 const selectedProjectIds = ref(workspace.value.projects.slice(0, 1).map((project) => project.id));
@@ -88,7 +89,8 @@ const visibleHistoryErrors = computed(() =>
 const expanded = ref(false);
 const busy = ref(false);
 const pendingIndex = ref<readonly PendingWorkspaceIndex[]>([]);
-const loading = ref(false);
+const refreshing = ref(false);
+const loading = computed(() => refreshing.value && !statusesReady.value);
 const refreshKey = ref(0);
 const historyRefreshKey = ref(0);
 const error = ref('');
@@ -255,14 +257,18 @@ watch(visibleCommits, (commits) => {
   }
 });
 
-watch([selectedProjectIds, historyRefreshKey], async ([ids]) => {
+watch([selectedProjectIds, historyRefreshKey], async ([ids], [previousIds]) => {
   const controller = new AbortController();
   onWatcherCleanup(() => controller.abort());
+  if (ids !== previousIds) {
+    historyReady.value = false;
+  }
   historyError.value = '';
   if (!ids.length) {
     commits.value = [];
     historyErrors.value = [];
     historyLoading.value = false;
+    historyReady.value = true;
     return;
   }
   historyLoading.value = true;
@@ -271,6 +277,7 @@ watch([selectedProjectIds, historyRefreshKey], async ([ids]) => {
     if (!controller.signal.aborted) {
       commits.value = history.commits;
       historyErrors.value = history.errors;
+      historyReady.value = true;
     }
   } catch (cause: unknown) {
     if (!controller.signal.aborted) {
@@ -392,7 +399,7 @@ async function refresh() {
   refreshController?.abort();
   const controller = new AbortController();
   refreshController = controller;
-  loading.value = true;
+  refreshing.value = true;
   error.value = '';
   try {
     const document = await service.get(workspace.value.id, controller.signal);
@@ -413,8 +420,8 @@ async function refresh() {
       error.value = String(cause);
     }
   } finally {
-    if (!controller.signal.aborted) {
-      loading.value = false;
+    if (refreshController === controller) {
+      refreshing.value = false;
     }
   }
 }
@@ -498,6 +505,7 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
   const selectionVersionBefore = fileSelectionVersion;
   const scopeBefore = selectedProjectIds.value;
   busy.value = true;
+  refreshController?.abort();
   relatedStatusController?.abort();
   pendingIndex.value = targets.map((target) => ({
     projectId: target.projectId,
@@ -627,6 +635,8 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
 
 async function commit(projectIds: string[], message: string, amend: boolean) {
   busy.value = true;
+  refreshController?.abort();
+  relatedStatusController?.abort();
   error.value = '';
   result.value = undefined;
   try {
@@ -664,7 +674,7 @@ onMounted(() => {
   window.addEventListener(
     'focus',
     () => {
-      if (!busy.value) {
+      if (!busy.value && !refreshing.value) {
         void refresh();
       }
     },
@@ -709,11 +719,11 @@ onUnmounted(() => {
           tab === WorkspaceTab.local ? scopeName : t('workspace.historyScope', { scope: scopeName })
         }}</span><button
           class="ws-icon"
-          :disabled="busy || loading || historyLoading"
+          :disabled="busy || refreshing || historyLoading"
           :aria-label="t('workspace.refresh')"
           @click="refresh"
         >
-          {{ loading || historyLoading ? '…' : '↻' }}
+          {{ refreshing || historyLoading ? '…' : '↻' }}
         </button>
       </header>
       <p
@@ -862,6 +872,7 @@ onUnmounted(() => {
               :commits="visibleCommits"
               :show-project-names="grouped"
               :loading="historyLoading"
+              :ready="historyReady"
               @update:model-value="selectHistoryCommit"
             />
           </template><template #second>

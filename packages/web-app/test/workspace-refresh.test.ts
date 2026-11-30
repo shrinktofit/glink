@@ -62,6 +62,7 @@ function openWorkspace() {
       errors: [],
     })),
     diff: vi.fn().mockResolvedValue({ original: 'before', modified: 'after' }),
+    changeIndex: vi.fn(),
   };
   const app = {
     deletionVersion: ref(0),
@@ -299,5 +300,89 @@ describe('Workspace state after worktree deletion', () => {
       await flushPromises();
     }
     expect(wrapper.getComponent(WorkspaceOutline).props('workspace').id).toBe(other.id);
+  });
+});
+
+describe('Workspace background refresh on focus', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('coalesces focus events without disabling or replacing the existing view', async () => {
+    /// @case A loaded workspace refreshes slowly while its selected file and draft are being read.
+    /// @expect Keep the reader, selection and stage control; repeated focus shares the read.
+    const { wrapper, service, document } = openWorkspace();
+    await flushPromises();
+    wrapper.findAllComponents(WorkspaceChangeList)[0].vm.$emit('select', 'alpha', change);
+    await flushPromises();
+    await wrapper.get('[aria-label="Workspace commit message"]').setValue('Workspace draft');
+    const reader = wrapper.get('[data-reader]').element;
+    const initialReads = service.get.mock.calls.length;
+    const response = Promise.withResolvers<WorkspaceDocument>();
+    service.get.mockReturnValue(response.promise);
+    try {
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      expect(service.get).toHaveBeenCalledTimes(initialReads + 1);
+      const stage = wrapper.get<HTMLButtonElement>('[aria-label="Stage alpha: file.txt"]');
+      expect(stage.element.disabled).toBe(false);
+      expect(wrapper.get('[data-reader]').element).toBe(reader);
+    } finally {
+      response.resolve(structuredClone(document));
+      await flushPromises();
+    }
+    expect(wrapper.get('[data-reader]').element).toBe(reader);
+    expect(wrapper.get<HTMLInputElement>('[aria-label="Workspace commit message"]').element.value)
+      .toBe('Workspace draft');
+  });
+
+  it('keeps a confirmed empty history visible during background refresh', async () => {
+    /// @case An empty workspace history is revalidated after the window receives focus.
+    /// @expect Keep the empty result visible rather than replacing it with Reading commits.
+    const { wrapper, service } = openWorkspace();
+    await flushPromises();
+    service.history.mockResolvedValue({ commits: [], errors: [] });
+    await wrapper.get('[aria-label="Refresh workspace"]').trigger('click');
+    await flushPromises();
+    await wrapper.findAll('.mainbar > button')[1].trigger('click');
+    const response = Promise.withResolvers<{ commits: WorkspaceCommit[]; errors: [] }>();
+    service.history.mockReturnValueOnce(response.promise);
+    try {
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      expect(wrapper.getComponent(WorkspaceHistory).text())
+        .toBe('No commits between baseline and HEAD');
+    } finally {
+      response.resolve({ commits: [], errors: [] });
+      await flushPromises();
+    }
+  });
+
+  it('ignores a pre-stage refresh after index changes have completed', async () => {
+    /// @case Staging completes before the workspace's older refresh response arrives.
+    /// @expect Keep the new staged file rather than restoring the pre-stage unstaged list.
+    const { wrapper, service, document } = openWorkspace();
+    await flushPromises();
+    service.changeIndex.mockResolvedValue({
+      projectId: 'alpha',
+      staged: [change],
+      unstaged: [],
+      indexFingerprint: 'staged-index',
+      head: 'alpha-head',
+    });
+    const response = Promise.withResolvers<WorkspaceDocument>();
+    service.get.mockReturnValueOnce(response.promise);
+    try {
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      await wrapper.get('[aria-label="Stage alpha: file.txt"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[aria-label="Unstage alpha: file.txt"]').exists()).toBe(true);
+    } finally {
+      response.resolve(structuredClone(document));
+      await flushPromises();
+    }
+    expect(wrapper.find('[aria-label="Unstage alpha: file.txt"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Stage alpha: file.txt"]').exists()).toBe(false);
   });
 });

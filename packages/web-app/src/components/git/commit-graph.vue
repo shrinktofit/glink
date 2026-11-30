@@ -86,17 +86,18 @@ if (!repo) {
 const commits = ref<GitCommit[]>([]);
 const pullRequestLinks = ref<Record<string, string>>({});
 const loading = ref(true);
+const ready = ref(false);
 const errorMessage = ref('');
 
 watch(commits, async (history) => {
   const controller = new AbortController();
   onWatcherCleanup(() => controller.abort());
-  pullRequestLinks.value = {};
   const ids = [...new Set(history.flatMap((commit) => {
     const reference = parsePullRequestReference(commit.subject);
     return reference ? [reference.id] : [];
   }))];
   if (!ids.length) {
+    pullRequestLinks.value = {};
     return;
   }
   try {
@@ -137,11 +138,11 @@ watch(() => [props.maxCommits, props.refreshKey], async ([maxCommits]) => {
   loading.value = true;
   context.value = undefined;
   errorMessage.value = '';
-  commits.value = [];
   try {
     const result = await repo.getCommitGraph(maxCommits, controller.signal);
     if (!controller.signal.aborted) {
       commits.value = result.commits;
+      ready.value = true;
       emit('loaded', result.commits);
     }
   } catch (error: unknown) {
@@ -242,27 +243,27 @@ const graph = computed(() => {
     :style="{ '--row-height': `${rowHeight}em` }"
   >
     <p
-      v-if="loading"
+      v-if="loading && !ready"
       class="status"
       role="status"
     >
       {{ t('common.loading') }}
     </p>
     <p
-      v-else-if="errorMessage"
+      v-if="errorMessage"
       class="status error"
       role="alert"
     >
       {{ errorMessage }}
     </p>
     <p
-      v-else-if="!commits.length"
+      v-if="ready && !commits.length"
       class="status"
     >
       {{ t('git.noCommits') }}
     </p>
     <div
-      v-else
+      v-if="ready && commits.length"
       class="history"
     >
       <table :aria-label="t('git.commits')">

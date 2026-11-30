@@ -44,9 +44,10 @@ const commits: GitCommit[] = Object.entries(parents).map(([label, ancestors]) =>
   authoredAt: '2026-11-27T00:00:00Z',
 }));
 
-async function openGraph() {
+async function openGraph(initialCommits = commits) {
   const service = new GitService();
-  const history = vi.spyOn(service, 'getCommitGraph').mockResolvedValue({ commits });
+  const history = vi.spyOn(service, 'getCommitGraph')
+    .mockResolvedValue({ commits: initialCommits });
   const wrapper = mount(CommitGraph, {
     attachTo: document.body,
     props: {
@@ -82,6 +83,73 @@ async function openGraph() {
     .find((item) => item.get('.sha').attributes('title') === hashes[label])!;
   return { wrapper, row, history };
 }
+
+describe('Commit history background refresh', () => {
+  it('keeps rows, selection and scroll while applying a refreshed history', async () => {
+    /// @case A loaded graph refreshes while an older commit is selected and focused.
+    /// @expect Keep its DOM and reading position until the response updates the same rows in place.
+    const { wrapper, row, history } = await openGraph();
+    await row('A').trigger('click');
+    const selected = row('A').element as HTMLElement;
+    selected.focus();
+    const list = wrapper.get<HTMLElement>('.history').element;
+    list.scrollTop = 87;
+    const response = Promise.withResolvers<{ commits: GitCommit[] }>();
+    history.mockReturnValueOnce(response.promise);
+    try {
+      await wrapper.setProps({ refreshKey: 1 });
+      expect(wrapper.get('.history').element).toBe(list);
+      expect(row('A').element).toBe(selected);
+      expect(row('A').attributes('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(selected);
+      expect(list.scrollTop).toBe(87);
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    } finally {
+      response.resolve({
+        commits: commits.map((commit) => ({ ...commit, subject: `${commit.subject} updated` })),
+      });
+      await flushPromises();
+    }
+    expect(wrapper.get('.history').element).toBe(list);
+    expect(row('A').element).toBe(selected);
+    expect(row('A').text()).toContain('[A] Commit updated');
+    expect(list.scrollTop).toBe(87);
+  });
+
+  it('keeps a confirmed empty result visible during refresh', async () => {
+    /// @case A repository with no commits starts another history request.
+    /// @expect Keep No commits, including while pending, rather than flashing the initial loader.
+    const { wrapper, history } = await openGraph([]);
+    const response = Promise.withResolvers<{ commits: GitCommit[] }>();
+    history.mockReturnValueOnce(response.promise);
+    try {
+      await wrapper.setProps({ refreshKey: 1 });
+      expect(wrapper.text()).toContain('No commits');
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    } finally {
+      response.resolve({ commits: [] });
+      await flushPromises();
+    }
+  });
+
+  it('retains the last result on failure and accepts an authoritative empty result', async () => {
+    /// @case A refresh fails, then a later successful request returns no commits.
+    /// @expect Display the error alongside old rows; only the successful empty result clears them.
+    const { wrapper, history } = await openGraph();
+    const list = wrapper.get('.history').element;
+    history.mockRejectedValueOnce(new Error('History unavailable'));
+    await wrapper.setProps({ refreshKey: 1 });
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('History unavailable');
+    expect(wrapper.get('.history').element).toBe(list);
+    history.mockResolvedValueOnce({ commits: [] });
+    await wrapper.setProps({ refreshKey: 2 });
+    await flushPromises();
+    expect(wrapper.find('tr').exists()).toBe(false);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('No commits');
+  });
+});
 
 describe('HEAD position and complete ancestor history', () => {
   it('marks HEAD and includes both merge parents while dimming the unmerged branch', async () => {

@@ -51,7 +51,8 @@ watch(overview, (repository) => {
 }, { once: true });
 const status = ref<WorktreeStatus>({ staged: [], unstaged: [], indexFingerprint: 'unavailable' });
 const statusReady = ref(false);
-const loading = ref(true);
+const refreshing = ref(false);
+const loading = computed(() => refreshing.value && !statusReady.value);
 const busy = ref(false);
 const fetching = ref(false);
 const pendingIndexPaths = ref<readonly string[]>([]);
@@ -165,30 +166,36 @@ async function refresh() {
   controller?.abort();
   const request = new AbortController();
   controller = request;
-  loading.value = true;
+  refreshing.value = true;
   overviewError.value = '';
-  const results = await Promise.allSettled([
-    repo.getWorktreeStatus(request.signal),
-    repo.getRepositoryOverview(request.signal),
-  ]);
-  if (request.signal.aborted) {
-    return;
+  try {
+    const results = await Promise.allSettled([
+      repo.getWorktreeStatus(request.signal),
+      repo.getRepositoryOverview(request.signal),
+    ]);
+    if (request.signal.aborted) {
+      return;
+    }
+    const [worktreeResult, overviewResult] = results;
+    if (worktreeResult.status === 'fulfilled') {
+      applyStatus(worktreeResult.value);
+      metadataDirty = false;
+      error.value = '';
+    } else {
+      error.value = String(worktreeResult.reason);
+    }
+    if (overviewResult.status === 'fulfilled') {
+      overview.value = overviewResult.value;
+      overviewDirty = false;
+    } else {
+      overviewError.value = String(overviewResult.reason);
+    }
+    historyRefreshKey.value++;
+  } finally {
+    if (controller === request) {
+      refreshing.value = false;
+    }
   }
-  const [worktreeResult, overviewResult] = results;
-  if (worktreeResult.status === 'fulfilled') {
-    applyStatus(worktreeResult.value);
-    metadataDirty = false;
-  } else {
-    error.value = String(worktreeResult.reason);
-  }
-  if (overviewResult.status === 'fulfilled') {
-    overview.value = overviewResult.value;
-    overviewDirty = false;
-  } else {
-    overviewError.value = String(overviewResult.reason);
-  }
-  loading.value = false;
-  historyRefreshKey.value++;
 }
 
 async function fetchRemote(remote?: string) {
@@ -196,6 +203,8 @@ async function fetchRemote(remote?: string) {
     return;
   }
   fetching.value = true;
+  controller?.abort();
+  metadataController?.abort();
   overviewError.value = '';
   try {
     await repo.fetch(remote);
@@ -225,6 +234,7 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
     files: staged ? status.value.staged : status.value.unstaged,
   }]);
   busy.value = true;
+  controller?.abort();
   metadataController?.abort();
   pendingIndexPaths.value = gitIndexPendingPaths(target) ?? before.map((entry) => entry.file.path);
   error.value = '';
@@ -299,6 +309,8 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
 
 async function commit(input: GitCommitInput) {
   busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
   error.value = '';
   try {
     await repo.commit(input);
@@ -360,6 +372,8 @@ function beginCheckout(sha: string) {
     return;
   }
   busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
   checkoutTarget.value = sha;
 }
 
@@ -367,8 +381,9 @@ function beginBranchDeletion(branch: string) {
   if (busy.value || loading.value) {
     return;
   }
-  metadataController?.abort();
   busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
   branchToDelete.value = branch;
 }
 
@@ -399,7 +414,7 @@ function closeCheckout() {
 }
 
 function refreshOnFocus() {
-  if (!busy.value && !fetching.value) {
+  if (!busy.value && !fetching.value && !refreshing.value) {
     void refresh();
   }
 }

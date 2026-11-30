@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function openGraph(subjects: string[], links: Record<string, string>) {
   const service = new GitService();
-  vi.spyOn(service, 'getCommitGraph').mockResolvedValue({
+  vi.spyOn(service, 'getCommitGraph').mockImplementation(() => Promise.resolve({
     commits: subjects.map((subject, index) => ({
       sha: String(index).padStart(40, '0'),
       subject,
@@ -19,7 +19,7 @@ async function openGraph(subjects: string[], links: Record<string, string>) {
       author: 'Test',
       authoredAt: '2026-11-28T00:00:00Z',
     })),
-  });
+  }));
   const lookup = vi.spyOn(service, 'getPullRequestLinks').mockResolvedValue({ links });
   const wrapper = mount(CommitGraph, {
     attachTo: document.body,
@@ -32,6 +32,28 @@ async function openGraph(subjects: string[], links: Record<string, string>) {
 }
 
 describe('Pull request suffix links in the commit graph', () => {
+  it('preserves resolved links while refreshing their URLs', async () => {
+    /// @case An existing graph and its PR links are revalidated in the background.
+    /// @expect Keep the link mounted while pending and update its URL when the lookup completes.
+    const { wrapper, lookup } = await openGraph(['Fix (#7)'], {
+      7: 'https://host/repo/pull/7',
+    });
+    const link = wrapper.get('a').element;
+    const response = Promise.withResolvers<{ links: Record<string, string> }>();
+    lookup.mockReturnValueOnce(response.promise);
+    try {
+      await wrapper.setProps({ refreshKey: 1 });
+      await flushPromises();
+      expect(wrapper.get('a').element).toBe(link);
+      expect(wrapper.get('a').attributes('href')).toBe('https://host/repo/pull/7');
+    } finally {
+      response.resolve({ links: { 7: 'https://new-host/repo/pull/7' } });
+      await flushPromises();
+    }
+    expect(wrapper.get('a').element).toBe(link);
+    expect(wrapper.get('a').attributes('href')).toBe('https://new-host/repo/pull/7');
+  });
+
   it('links only the final positive number and batches distinct IDs', async () => {
     /// @case Titles include valid duplicates, an unresolved ID and invalid suffix forms.
     /// @expect Batch one lookup, link only resolved IDs and preserve the exact subject text.
