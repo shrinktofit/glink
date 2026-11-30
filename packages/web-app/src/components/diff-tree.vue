@@ -15,6 +15,7 @@ defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<{
   items: readonly GitFileChange[];
+  itemFilter?: (item: GitFileChange) => boolean;
   repoPath: string;
   changeGroups?: readonly GitChangeGroup[];
   compactFolders?: boolean;
@@ -28,6 +29,7 @@ const props = withDefaults(defineProps<{
   indexAction?: GitIndexAction;
   indexDisabled?: boolean;
 }>(), {
+  itemFilter: undefined,
   compactFolders: true,
   changeGroups: undefined,
   disabledPaths: () => [],
@@ -64,6 +66,9 @@ watch(() => props.disabledPaths, (paths) => {
   if (context.value && paths.some((path) => fileTreePathsOverlap(path, context.value!.path))) {
     context.value = undefined;
   }
+});
+watch(() => props.itemFilter, () => {
+  context.value = undefined;
 });
 
 function canIndexDirectory(path: string) {
@@ -137,6 +142,7 @@ const markers = computed<Record<GitDiffType, ChangeMarker>>(() => ({
     v-bind="$attrs"
     v-model="selected"
     :items="items"
+    :item-filter="itemFilter"
     :compact-folders="compactFolders"
     :disabled-paths="disabledPaths"
     :state-key="stateKey"

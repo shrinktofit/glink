@@ -29,6 +29,7 @@ const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   items: readonly T[];
+  itemFilter?: (item: T) => boolean;
   compactFolders?: boolean;
   defaultExpanded?: boolean;
   disabledPaths?: readonly string[];
@@ -39,6 +40,7 @@ const props = withDefaults(defineProps<{
   selectionGroup?: string;
   selectionVisible?: boolean;
 }>(), {
+  itemFilter: undefined,
   compactFolders: true,
   defaultExpanded: true,
   disabledPaths: () => [],
@@ -82,7 +84,9 @@ function isDisabled(path: string) {
 }
 
 type TreeNode = FileTreeNode<T>;
-const root = computed(() => buildFileTree(props.items));
+const root = computed(() => buildFileTree(props.itemFilter
+  ? props.items.filter(props.itemFilter)
+  : props.items));
 
 const orderedNodes = computed(() => {
   const nodes: TreeNode[] = [];
@@ -97,8 +101,17 @@ const orderedNodes = computed(() => {
   visit(root.value);
   return nodes;
 });
-const folderPaths = computed(() => orderedNodes.value.filter((node) => node.children.size)
-  .map((node) => node.path));
+const folderPaths = computed(() => {
+  // Hidden folders still exist and must retain their expansion state.
+  const paths = new Set<string>();
+  for (const item of props.items) {
+    const segments = item.path.split('/');
+    for (let length = 1; length < segments.length; length++) {
+      paths.add(segments.slice(0, length).join('/'));
+    }
+  }
+  return [...paths];
+});
 const allPaths = computed(() => orderedNodes.value.map((node) => node.path));
 const selectedPaths = computed(() => allPaths.value.filter((path) =>
   selection.state.selectedKeys.has(keyFor(path)),

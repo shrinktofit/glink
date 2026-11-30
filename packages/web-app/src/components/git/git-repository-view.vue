@@ -19,6 +19,7 @@ import {
   type GitIndexTarget,
 } from '../../git/git-index-target.js';
 import { nextChangeAfterIndex, orderGitChanges } from '../../git/git-index-selection.js';
+import { useChangeListFilterStore } from '../../ui-state/change-list-filter-store.ts';
 import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-selection.js';
 import SplitPane from '../split-pane.vue';
 import GitHistoryView from './git-history-view.vue';
@@ -66,6 +67,7 @@ const branchToDelete = ref<string>();
 const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
 const unstagedSelection = createFileTreeSelection(['']);
 const stagedSelection = createFileTreeSelection(['']);
+const changeFilters = useChangeListFilterStore();
 let fileSelectionVersion = 0;
 watch([
   () => unstagedSelection.state.selectedKeys,
@@ -231,7 +233,8 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
   const selectionVersionBefore = fileSelectionVersion;
   const before = orderGitChanges([{
     worktreePath: repo.repoPath,
-    files: staged ? status.value.staged : status.value.unstaged,
+    files: (staged ? status.value.staged : status.value.unstaged)
+      .filter((file) => changeFilters.includesChange(file, staged)),
   }]);
   busy.value = true;
   controller?.abort();
@@ -272,7 +275,8 @@ async function changeIndex(target: GitIndexTarget, action: GitIndexAction) {
     || !(staged ? state.staged : state.unstaged).some((file) => file.path === target.path))) {
       const after = orderGitChanges([{
         worktreePath: repo.repoPath,
-        files: staged ? state.staged : state.unstaged,
+        files: (staged ? state.staged : state.unstaged)
+          .filter((file) => changeFilters.includesChange(file, staged)),
       }]);
       const next = nextChangeAfterIndex(before, after, [{
         ...target,

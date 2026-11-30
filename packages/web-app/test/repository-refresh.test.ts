@@ -3,6 +3,7 @@ import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { VBtn } from 'vuetify/components/VBtn';
+import { VTooltip } from 'vuetify/components/VTooltip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitDiffType, type RepositoryOverview, type WorktreeStatus } from '@glink/protocol/git';
 import { appKey } from '../src/app-context.ts';
@@ -41,7 +42,7 @@ async function openRepository() {
     props: { repo, canGoBack: false },
     global: {
       plugins: [createPinia()],
-      components: { VBtn },
+      components: { VBtn, VTooltip },
       provide: { [appKey as symbol]: {} },
       stubs: {
         GitHistoryView: true,
@@ -65,6 +66,37 @@ async function openRepository() {
 }
 
 describe('Repository background refresh on focus', () => {
+  it('advances past hidden test files after staging', async () => {
+    /// @case The next unstaged row is a test file when staging a source file with Hide tests on.
+    /// @expect Select the next visible source file and keep staged tests visible.
+    const {
+      wrapper,
+      state,
+      readStatus,
+      repo,
+    } = await openRepository();
+    const files = ['src/a.ts', 'src/b.test.ts', 'src/c.ts'].map((path) => ({
+      path,
+      type: GitDiffType.modified,
+    }));
+    readStatus.mockResolvedValue({ ...state, unstaged: files });
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    await wrapper.get('[aria-label="Unstaged changes"] header button').trigger('click');
+    const stage = vi.spyOn(repo, 'changeIndex').mockResolvedValue({
+      ...state,
+      staged: [...state.staged, files[0]],
+      unstaged: files.slice(1),
+      indexFingerprint: 'new-index',
+    });
+    await wrapper.get('[aria-label="Stage src/a.ts"]').trigger('click');
+    await flushPromises();
+    expect(stage).toHaveBeenCalledOnce();
+    expect(wrapper.get('[aria-label="Unstaged changes"] [title="src/c.ts"]')
+      .attributes('aria-selected')).toBe('true');
+    expect(wrapper.find('[aria-label="Stage src/b.test.ts"]').exists()).toBe(false);
+  });
+
   it.each([false, true])('keeps content and controls stable; refresh fails: %s', async (fails) => {
     /// @case Repeated focus events arrive while a loaded repository refreshes slowly.
     /// @expect Coalesce the request and keep rows, the reader, draft and valid actions in place.

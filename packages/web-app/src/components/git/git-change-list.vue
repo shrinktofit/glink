@@ -3,6 +3,9 @@ import { useI18n } from 'vue-i18n';
 import { computed, inject, provide } from 'vue';
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import DiffTree from '../diff-tree.vue';
+import GitTestFilesToggle from './git-test-files-toggle.vue';
+import { isTestRelatedFile } from '../../git/is-test-related-file.ts';
+import { useChangeListFilterStore } from '../../ui-state/change-list-filter-store.ts';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key.js';
 import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.js';
@@ -27,6 +30,12 @@ const emit = defineEmits<{
 const action = computed(() => props.staged ? GitIndexAction.unstage : GitIndexAction.stage);
 const repo = inject(gitRepoServiceKey)!;
 provide(fileTreeSelectionScopeKey, props.selection);
+const filters = useChangeListFilterStore();
+const testFileCount = computed(() => props.items.filter((file) =>
+  isTestRelatedFile(file.path)).length);
+const itemFilter = computed(() => !props.staged && filters.hideTests
+  ? (file: GitFileChange) => !isTestRelatedFile(file.path)
+  : undefined);
 
 function changeIndex(file: GitFileChange) {
   if (!props.busy && !props.loading && (props.staged || !file.stageBlockedReason)) {
@@ -45,10 +54,16 @@ function changeIndex(file: GitFileChange) {
       <span>
         {{ staged ? t('git.staged') : t('git.unstaged') }} <small>{{ items.length }}</small>
       </span>
+      <git-test-files-toggle
+        v-if="!staged"
+        v-model="filters.hideTests"
+        :count="testFileCount"
+      />
     </header>
     <div class="tree-scroll">
       <diff-tree
         :items="items"
+        :item-filter="itemFilter"
         :repo-path="repo.repoPath"
         :state-key="gitChangesTreeStateKey(repo.repoPath, staged)"
         :data-ready="ready"
@@ -79,13 +94,24 @@ function changeIndex(file: GitFileChange) {
           </button>
         </template>
       </diff-tree>
+      <p
+        v-if="itemFilter && items.length && testFileCount === items.length"
+        class="empty-filter"
+        role="status"
+      >
+        {{ t('git.testFilesHidden') }}
+      </p>
     </div>
   </section>
 </template>
 
 <style scoped lang="less">
 .change-list { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-header { flex-shrink: 0;
+header { display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2rem;
+  flex-shrink: 0;
   padding: .35em .65em;
   font-size: .8125rem;
   background: var(--sidebar);
@@ -93,6 +119,7 @@ header { flex-shrink: 0;
   }
 small { color: var(--muted); margin-left: .4em; }
 .tree-scroll { flex: 1; min-height: 0; overflow: auto; }
+.empty-filter { padding: 1em; color: var(--muted); font-size: .8125rem; text-align: center; }
 .file-action { flex-shrink: 0;
   width: 1.5em;
   height: 1.6em;

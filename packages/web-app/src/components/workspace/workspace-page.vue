@@ -30,6 +30,7 @@ import type {
   WorkspaceIndexTarget,
 } from '../../workspace/workspace-index-target.js';
 import { nextChangeAfterIndex, orderGitChanges } from '../../git/git-index-selection.js';
+import { useChangeListFilterStore } from '../../ui-state/change-list-filter-store.ts';
 import { workspaceChangeGroups } from '../../workspace/workspace-change-groups.js';
 import { createFileTreeSelection, fileTreeSelectionKey } from '../file-tree-selection.js';
 import GitFileDiff from '../git/git-file-diff.vue';
@@ -101,6 +102,7 @@ const selectionGroupIds = computed(() =>
 );
 const unstagedSelection = createFileTreeSelection(selectionGroupIds);
 const stagedSelection = createFileTreeSelection(selectionGroupIds);
+const changeFilters = useChangeListFilterStore();
 let fileSelectionVersion = 0;
 watch([
   () => unstagedSelection.state.selectedKeys,
@@ -485,7 +487,7 @@ function orderedChanges(staged: boolean) {
   );
   return orderGitChanges(groups.map((group) => ({
     worktreePath: group.project.worktreePath,
-    files: group.files,
+    files: group.files.filter((file) => changeFilters.includesChange(file, staged)),
   })));
 }
 

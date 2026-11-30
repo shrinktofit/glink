@@ -4,6 +4,9 @@ import { computed, provide, ref, watch } from 'vue';
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
 import DiffTree from '../diff-tree.vue';
+import GitTestFilesToggle from '../git/git-test-files-toggle.vue';
+import { isTestRelatedFile } from '../../git/is-test-related-file.ts';
+import { useChangeListFilterStore } from '../../ui-state/change-list-filter-store.ts';
 import TreeDisclosure from '../tree-disclosure.vue';
 import { useExpansionState } from '../../ui-state/use-expansion-state.js';
 import { useExpansionStateStore } from '../../ui-state/expansion-state-store.js';
@@ -43,6 +46,14 @@ const changeGroups = computed(() => groups.value.map((group) => ({
   files: group.files,
 })));
 const count = computed(() => groups.value.reduce((sum, group) => sum + group.files.length, 0));
+const filters = useChangeListFilterStore();
+const testFileCount = computed(() => groups.value.reduce((sum, group) => sum
+  + group.files.filter((file) => isTestRelatedFile(file.path)).length, 0));
+const itemFilter = computed(() => !props.staged && filters.hideTests
+  ? (file: GitFileChange) => !isTestRelatedFile(file.path)
+  : undefined);
+const visibleGroups = computed(() => groups.value.filter((group) => !!group.error
+  || group.files.some((file) => filters.includesChange(file, props.staged))));
 
 function changeIndex(projectId: string, file: GitFileChange) {
   if (!props.busy && !props.loading && (props.staged || !file.stageBlockedReason)) {
@@ -52,7 +63,7 @@ function changeIndex(projectId: string, file: GitFileChange) {
 
 const context = ref<{ projectId: string; x: number; y: number }>();
 const contextGroup = computed(() =>
-  groups.value.find((group) => group.project.id === context.value?.projectId),
+  visibleGroups.value.find((group) => group.project.id === context.value?.projectId),
 );
 const canChangeAll = computed(() =>
   !props.busy && !props.loading && !contextGroup.value?.error
@@ -134,11 +145,18 @@ function pendingPaths(projectId: string) {
     :aria-label="staged ? t('workspace.staged') : t('workspace.unstaged')"
   >
     <header>
-      {{ staged ? t('git.staged') : t('git.unstaged') }} <small class="muted">{{ count }}</small>
+      <span>
+        {{ staged ? t('git.staged') : t('git.unstaged') }} <small class="muted">{{ count }}</small>
+      </span>
+      <git-test-files-toggle
+        v-if="!staged"
+        v-model="filters.hideTests"
+        :count="testFileCount"
+      />
     </header>
     <div class="groups">
       <section
-        v-for="group in groups"
+        v-for="group in visibleGroups"
         :key="group.project.id"
         class="group"
         :aria-busy="pendingIndex.some((entry) => entry.projectId === group.project.id)"
@@ -172,6 +190,7 @@ function pendingPaths(projectId: string) {
           </p>
           <diff-tree
             :items="group.files"
+            :item-filter="itemFilter"
             :repo-path="group.project.worktreePath"
             :change-groups="changeGroups"
             :state-key="gitChangesTreeStateKey(group.project.worktreePath, staged)"
@@ -219,10 +238,10 @@ function pendingPaths(projectId: string) {
         </div>
       </section>
       <p
-        v-if="!groups.length"
+        v-if="!visibleGroups.length"
         class="ws-empty"
       >
-        {{ staged ? t('git.noStaged') : t('git.noUnstaged') }}
+        {{ count ? t('git.testFilesHidden') : staged ? t('git.noStaged') : t('git.noUnstaged') }}
       </p>
     </div>
     <v-menu
@@ -260,6 +279,10 @@ function pendingPaths(projectId: string) {
   flex-direction: column;
 }
 header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2rem;
   padding: 0.55em 0.8em;
   border-bottom: 1px solid var(--ws-line);
   font-weight: 500;

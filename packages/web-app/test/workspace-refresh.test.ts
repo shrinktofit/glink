@@ -385,4 +385,38 @@ describe('Workspace background refresh on focus', () => {
     expect(wrapper.find('[aria-label="Unstage alpha: file.txt"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="Stage alpha: file.txt"]').exists()).toBe(false);
   });
+
+  it('advances to a visible workspace change after staging with tests hidden', async () => {
+    /// @case An unstaged test lies between two source files in a workspace project's tree.
+    /// @expect Stage the first source and select the second source rather than the hidden test.
+    const { wrapper, service, document } = openWorkspace();
+    await flushPromises();
+    const files = ['src/a.ts', 'src/b.test.ts', 'src/c.ts'].map((path) => ({
+      path,
+      type: GitDiffType.modified,
+    }));
+    service.status.mockResolvedValue(document.projects.map((project) => ({
+      projectId: project.id,
+      staged: [],
+      unstaged: project.id === 'alpha' ? files : [change],
+      indexFingerprint: `${project.id}-index`,
+      head: `${project.id}-head`,
+    })));
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    await wrapper.get('[aria-label="Workspace unstaged"] header button').trigger('click');
+    service.changeIndex.mockResolvedValue({
+      projectId: 'alpha',
+      staged: [files[0]],
+      unstaged: files.slice(1),
+      indexFingerprint: 'new-index',
+      head: 'alpha-head',
+    });
+    await wrapper.get('[aria-label="Stage alpha: src/a.ts"]').trigger('click');
+    await flushPromises();
+    expect(service.changeIndex).toHaveBeenCalledOnce();
+    expect(wrapper.get('[aria-label="Workspace unstaged"] [title="src/c.ts"]')
+      .attributes('aria-selected')).toBe('true');
+    expect(wrapper.find('[aria-label="Stage alpha: src/b.test.ts"]').exists()).toBe(false);
+  });
 });
