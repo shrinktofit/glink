@@ -32,6 +32,7 @@ const sourceSchema = z.object({
   path: z.string(),
   comparison: z.enum(ReviewComparison),
   commit: z.string().optional(),
+  baseCommit: z.string().optional(),
   head: z.string().optional(),
 });
 export type ReviewSource = z.infer<typeof sourceSchema>;
@@ -81,5 +82,6 @@ export function reviewScopeKey(scope: ReviewScope) {
 
 export function sameReviewSource(a: ReviewSource, b: ReviewSource) {
   return a.worktreePath.replaceAll('\\', '/') === b.worktreePath.replaceAll('\\', '/')
-    && a.path === b.path && a.comparison === b.comparison && a.commit === b.commit;
+    && a.path === b.path && a.comparison === b.comparison && a.commit === b.commit
+    && a.baseCommit === b.baseCommit;
 }

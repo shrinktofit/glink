@@ -5,6 +5,7 @@ import { commitGraphLimit, type GitCommit, type GitWorktree } from '@glink/proto
 import type { GitReferenceLabel } from './git-navigation.js';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import GitCommitContextMenu from './git-commit-context-menu.vue';
+import { useCommitSelection } from '../../git/use-commit-selection.ts';
 
 const { t } = useI18n();
 
@@ -24,7 +25,7 @@ const props = withDefaults(defineProps<{
   head: undefined,
   branch: undefined,
 });
-const selected = defineModel<string>();
+const selected = defineModel<string[]>({ default: () => [] });
 const emit = defineEmits<{
   select: [commit: GitCommit];
   loaded: [commits: GitCommit[]];
@@ -50,7 +51,7 @@ function openWorktree(path: string) {
 }
 
 function openContextMenu(event: MouseEvent, commit: GitCommit) {
-  selectCommit(commit);
+  selection.openContext(commit.sha);
   context.value = { sha: commit.sha, x: event.clientX, y: event.clientY };
 }
 
@@ -60,8 +61,8 @@ function checkoutCommit() {
   emit('checkout', sha);
 }
 
-function selectCommit(commit: GitCommit) {
-  selected.value = commit.sha;
+function selectCommit(commit: GitCommit, event: MouseEvent | KeyboardEvent) {
+  selection.select(commit.sha, event);
   emit('select', commit);
 }
 
@@ -84,6 +85,7 @@ if (!repo) {
   throw new Error('GitRepoService must be provided.');
 }
 const commits = ref<GitCommit[]>([]);
+const selection = useCommitSelection(selected, () => commits.value.map((commit) => commit.sha));
 const pullRequestLinks = ref<Record<string, string>>({});
 const loading = ref(true);
 const ready = ref(false);
@@ -272,17 +274,17 @@ const graph = computed(() => {
             v-for="row in graph.rows"
             :key="row.commit.sha"
             :class="{
-              selected: selected === row.commit.sha,
+              selected: selected.includes(row.commit.sha),
               'current-head': head === row.commit.sha,
               unreachable: !!head && !headHistory.has(row.commit.sha),
             }"
-            :aria-selected="selected === row.commit.sha"
+            :aria-selected="selected.includes(row.commit.sha)"
             :aria-current="head === row.commit.sha ? 'true' : undefined"
             tabindex="0"
-            @click="selectCommit(row.commit)"
+            @click="selectCommit(row.commit, $event)"
             @contextmenu.prevent="openContextMenu($event, row.commit)"
-            @keydown.enter.prevent="selectCommit(row.commit)"
-            @keydown.space.prevent="selectCommit(row.commit)"
+            @keydown.enter.prevent="selectCommit(row.commit, $event)"
+            @keydown.space.prevent="selectCommit(row.commit, $event)"
           >
             <td class="topology">
               <svg
@@ -396,7 +398,10 @@ table {
 }
 
 tr:hover { background: var(--hover); }
-tr { cursor: pointer; }
+tr {
+  cursor: pointer;
+  user-select: none;
+}
 tr.selected { background: var(--selected); }
 tr:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 tr.current-head .commit-subject,

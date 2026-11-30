@@ -85,6 +85,38 @@ async function openGraph(initialCommits = commits) {
 }
 
 describe('Commit history background refresh', () => {
+  it('selects arbitrary commits with Ctrl or Cmd and keeps the pair after refresh', async () => {
+    /// @case Select two nonadjacent commits, refresh, then deselect and replace the pair.
+    /// @expect Both rows remain selected; normal click restores single selection.
+    const { wrapper, row } = await openGraph();
+    await row('N').trigger('click');
+    await row('A').trigger('click', { ctrlKey: true });
+    expect(row('N').attributes('aria-selected')).toBe('true');
+    expect(row('A').attributes('aria-selected')).toBe('true');
+    await wrapper.setProps({ refreshKey: 1 });
+    await flushPromises();
+    expect(row('N').attributes('aria-selected')).toBe('true');
+    expect(row('A').attributes('aria-selected')).toBe('true');
+    await row('A').trigger('click', { metaKey: true });
+    expect(row('A').attributes('aria-selected')).toBe('false');
+    await row('B').trigger('click', { metaKey: true });
+    expect(row('B').attributes('aria-selected')).toBe('true');
+    await row('C').trigger('click');
+    expect(wrapper.findAll('tr[aria-selected="true"]')).toHaveLength(1);
+    expect(row('C').attributes('aria-selected')).toBe('true');
+  });
+
+  it('selects adjacent commits with Shift and retains a pair when right-clicked', async () => {
+    /// @case Shift-select two adjacent rows and open the context menu on one of them.
+    /// @expect Keep both selected so context actions do not destroy the comparison.
+    const { wrapper, row } = await openGraph();
+    await row('N').trigger('click');
+    await row('M').trigger('click', { shiftKey: true });
+    expect(wrapper.findAll('tr[aria-selected="true"]')).toHaveLength(2);
+    await row('N').trigger('contextmenu');
+    expect(wrapper.findAll('tr[aria-selected="true"]')).toHaveLength(2);
+  });
+
   it('keeps rows, selection and scroll while applying a refreshed history', async () => {
     /// @case A loaded graph refreshes while an older commit is selected and focused.
     /// @expect Keep its DOM and reading position until the response updates the same rows in place.

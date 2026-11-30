@@ -16,6 +16,7 @@ import WorkspacePage from '../src/components/workspace/workspace-page.vue';
 import WorkspaceOutline from '../src/components/workspace/workspace-outline.vue';
 import WorkspaceChangeList from '../src/components/workspace/workspace-change-list.vue';
 import WorkspaceHistory from '../src/components/workspace/workspace-history.vue';
+import WorkspaceCommitDetail from '../src/components/workspace/workspace-commit-detail.vue';
 
 enableAutoUnmount(afterEach);
 
@@ -217,10 +218,54 @@ describe('Workspace state after worktree deletion', () => {
     app.deletionVersion.value++;
     await flushPromises();
     expect(wrapper.getComponent(WorkspaceHistory).element).toBe(history.element);
-    expect(wrapper.getComponent(WorkspaceHistory).props('modelValue')?.sha).toBe('beta-commit');
+    expect(wrapper.getComponent(WorkspaceHistory).props('modelValue')?.[0].sha).toBe('beta-commit');
     expect(history.element.scrollTop).toBe(87);
     expect(wrapper.get('workspace-commit-detail-stub').element).toBe(detail);
     expect(wrapper.findAll('.mainbar > button')[1].classes()).toContain('active');
+  });
+
+  it('passes both selected workspace commits to the Changes panel', async () => {
+    /// @case Ctrl-select two commits in the same workspace project.
+    /// @expect Compare the older snapshot to the newer snapshot in the shared detail panel.
+    const { wrapper, service } = openWorkspace();
+    await flushPromises();
+    service.history.mockResolvedValue({
+      commits: ['new', 'old'].map((sha) => ({
+        projectId: 'alpha',
+        sha,
+        subject: sha,
+        author: 'Fixture',
+        authoredAt: '2026-11-30T00:00:00Z',
+        parents: sha === 'new' ? ['old'] : [],
+      })),
+      errors: [],
+    });
+    await wrapper.get('[aria-label="Refresh workspace"]').trigger('click');
+    await flushPromises();
+    await wrapper.findAll('.mainbar > button')[1].trigger('click');
+    const rows = wrapper.getComponent(WorkspaceHistory).findAll('.commit-row');
+    await rows[1].trigger('click', { ctrlKey: true });
+    expect(wrapper.getComponent(WorkspaceCommitDetail).props('sha')).toBe('new');
+    expect(wrapper.getComponent(WorkspaceCommitDetail).props('baseSha')).toBe('old');
+    expect(rows.filter((row) => row.attributes('aria-selected') === 'true')).toHaveLength(2);
+  });
+
+  it('does not compare commits belonging to different workspace projects', async () => {
+    /// @case Two selected commits belong to different projects in the workspace history.
+    /// @expect Explain the scope constraint rather than compare against the wrong Git repository.
+    const { wrapper } = openWorkspace();
+    await flushPromises();
+    wrapper.getComponent(WorkspaceOutline).vm.$emit(
+      'select', 'beta', new MouseEvent('click', { shiftKey: true }),
+    );
+    await flushPromises();
+    await wrapper.findAll('.mainbar > button')[1].trigger('click');
+    const rows = wrapper.getComponent(WorkspaceHistory).findAll('.commit-row');
+    await rows[1].trigger('click', { ctrlKey: true });
+    expect(wrapper.find('workspace-commit-detail-stub').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Select two commits from the same project to compare.');
+    await rows[1].trigger('click', { ctrlKey: true });
+    expect(wrapper.find('workspace-commit-detail-stub').exists()).toBe(true);
   });
 
   it('keeps the page and draft when data refresh fails', async () => {

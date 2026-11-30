@@ -69,12 +69,12 @@ export class GitRepoService {
     return this.gitService.getWorktreeStatus(this.repoPath, signal);
   }
 
-  getCommitDetail(sha: string, signal?: AbortSignal) {
-    return this.gitService.getCommitDetail(this.repoPath, sha, signal);
+  getCommitDetail(sha: string, signal?: AbortSignal, baseSha?: string) {
+    return this.gitService.getCommitDetail(this.repoPath, sha, signal, baseSha);
   }
 
-  getCommitDiff(sha: string, path: string, signal?: AbortSignal) {
-    return this.gitService.getCommitDiff(this.repoPath, sha, path, signal);
+  getCommitDiff(sha: string, path: string, signal?: AbortSignal, baseSha?: string) {
+    return this.gitService.getCommitDiff(this.repoPath, sha, path, signal, baseSha);
   }
 
   getFileDiff(path: string, staged: boolean, signal?: AbortSignal) {

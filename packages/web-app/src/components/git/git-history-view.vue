@@ -22,12 +22,12 @@ const emit = defineEmits<{
   openWorktree: [path: string];
   deleteBranch: [branch: string];
 }>();
-const selected = defineModel<string>();
+const selected = defineModel<string[]>({ default: () => [] });
 const rows = ref(0.5);
 
 function loaded(commits: GitCommit[]) {
-  if (!selected.value && commits.length) {
-    selected.value = commits[0].sha;
+  if (!selected.value.length && commits.length) {
+    selected.value = [commits[0].sha];
   }
 }
 </script>
@@ -55,11 +55,22 @@ function loaded(commits: GitCommit[]) {
       />
     </template>
     <template #second>
-      <commit-detail-view :sha="selected" />
+      <commit-detail-view
+        v-if="selected.length <= 2"
+        :sha="selected[0]"
+        :base-sha="selected.length === 2 ? selected[1] : undefined"
+      />
+      <p
+        v-else
+        class="selection-hint"
+      >
+        {{ t('git.selectOneOrTwoCommits') }}
+      </p>
     </template>
   </split-pane>
 </template>
 
 <style scoped lang="less">
 .commit-graph { height: 100%; }
+.selection-hint { padding: 1em; color: var(--muted); font-size: .875rem; }
 </style>

@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import type { WorkspaceCommit, WorkspaceDocument } from '@glink/protocol/workspace';
+import { useCommitSelection } from '../../git/use-commit-selection.ts';
 
 const { t } = useI18n();
 const props = defineProps<{
@@ -11,7 +12,20 @@ const props = defineProps<{
   loading: boolean;
   ready: boolean;
 }>();
-const selected = defineModel<WorkspaceCommit>();
+const selected = defineModel<WorkspaceCommit[]>({ default: () => [] });
+const selectedKeys = computed({
+  get: () => selected.value.map(commitKey),
+  set: (keys: string[]) => {
+    const byKey = new Map(props.commits.map((commit) => [commitKey(commit), commit]));
+    selected.value = keys.map((key) => byKey.get(key)!);
+  },
+});
+const selection = useCommitSelection(selectedKeys, () => props.commits.map(commitKey));
+
+function commitKey(commit: WorkspaceCommit) {
+  return JSON.stringify([commit.projectId, commit.sha]);
+}
+
 const rowHeight = 28;
 const lanes = computed(
   () =>
@@ -82,10 +96,11 @@ const links = computed(() =>
         :key="`${commit.projectId}:${commit.sha}`"
         class="commit-row"
         :class="{
-          selected: selected?.projectId === commit.projectId && selected.sha === commit.sha,
+          selected: selection.state.selectedKeys.has(commitKey(commit)),
         }"
         :style="{ paddingLeft: `${width}px`, height: `${rowHeight}px` }"
-        @click="selected = commit"
+        :aria-selected="selection.state.selectedKeys.has(commitKey(commit))"
+        @click="selection.select(commitKey(commit), $event)"
       >
         <span
           v-if="showProjectNames"
@@ -130,6 +145,7 @@ const links = computed(() =>
   gap: 0.8em;
   width: 100%;
   text-align: left;
+  user-select: none;
   border-radius: 0;
   padding-right: 0.8em;
 }

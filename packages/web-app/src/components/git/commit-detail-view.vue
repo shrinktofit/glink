@@ -18,7 +18,12 @@ import {
 
 const { t } = useI18n();
 
-const props = defineProps<{ sha?: string; projectId?: string; projectName?: string }>();
+const props = defineProps<{
+  sha?: string;
+  baseSha?: string;
+  projectId?: string;
+  projectName?: string;
+}>();
 const repo = inject(gitRepoServiceKey);
 if (!repo) {
   throw new Error('GitRepoService must be provided.');
@@ -45,6 +50,7 @@ const reviewSource = computed<ReviewSource | undefined>(() => detail.value && se
     path: selectedPath.value,
     comparison: ReviewComparison.commit,
     commit: detail.value.sha,
+    baseCommit: props.baseSha,
   }
   : undefined);
 
@@ -52,26 +58,36 @@ watch([detail, () => review?.focusRequest], ([commit, request]) => {
   const source = request?.quote.source;
   if (commit && source && scope && request.scopeKey === reviewScopeKey(scope.value)
     && source.comparison === ReviewComparison.commit && source.commit === commit.sha
+    && source.baseCommit === props.baseSha
     && source.worktreePath === repo.repoPath) {
     selectedPath.value = source.path;
     tab.value = DetailTab.changes;
   }
 });
 
-watch(() => props.sha, async (sha) => {
+watch([() => props.sha, () => props.baseSha], async ([sha, baseSha]) => {
   detail.value = undefined;
   detailError.value = '';
   selectedPath.value = undefined;
+  if (baseSha) {
+    tab.value = DetailTab.changes;
+  }
   if (!sha) {
     return;
   }
   const controller = new AbortController();
   onWatcherCleanup(() => controller.abort());
   try {
-    const result = await repo.getCommitDetail(sha, controller.signal);
+    const result = await repo.getCommitDetail(sha, controller.signal, baseSha);
     if (!controller.signal.aborted) {
       detail.value = result;
-      selectedPath.value = result.files[0]?.path;
+      const request = review?.focusRequest;
+      const source = request?.quote.source;
+      selectedPath.value = source && scope && request.scopeKey === reviewScopeKey(scope.value)
+        && source.worktreePath === repo.repoPath && source.commit === sha
+        && source.baseCommit === baseSha
+        ? source.path
+        : result.files[0]?.path;
     }
   } catch (error: unknown) {
     if (!controller.signal.aborted) {
@@ -80,7 +96,7 @@ watch(() => props.sha, async (sha) => {
   }
 }, { immediate: true });
 
-watch([detail, selectedPath], async ([commit, path]) => {
+watch([detail, selectedPath, () => props.baseSha], async ([commit, path, baseSha]) => {
   diff.value = undefined;
   diffError.value = '';
   if (!commit || !path) {
@@ -89,7 +105,7 @@ watch([detail, selectedPath], async ([commit, path]) => {
   const controller = new AbortController();
   onWatcherCleanup(() => controller.abort());
   try {
-    const result = await repo.getCommitDiff(commit.sha, path, controller.signal);
+    const result = await repo.getCommitDiff(commit.sha, path, controller.signal, baseSha);
     if (!controller.signal.aborted) {
       diff.value = result;
     }
@@ -134,7 +150,17 @@ watch([detail, selectedPath], async ([commit, path]) => {
         :commit="detail"
       />
       <template v-else>
+        <div
+          v-if="baseSha && tab === DetailTab.changes"
+          class="comparison-info"
+          :aria-label="t('git.comparingCommits')"
+        >
+          <code :title="baseSha">{{ baseSha.slice(0, 8) }}</code>
+          <span aria-hidden="true">→</span>
+          <code :title="detail.sha">{{ detail.sha.slice(0, 8) }}</code>
+        </div>
         <git-commit-info
+          v-else
           :commit="detail"
           compact
         />
@@ -188,6 +214,17 @@ watch([detail, selectedPath], async ([commit, path]) => {
 <style scoped lang="less">
 .commit-detail { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .detail-tabs { flex-shrink: 0; border-bottom: 1px solid var(--divider); }
+.comparison-info {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  min-height: 2em;
+  padding: 0 .7em;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--divider);
+  color: var(--muted);
+  font-size: .8125rem;
+}
 .commit-changes { flex: 1; min-height: 0; }
 .commit-files { height: 100%; min-height: 0; overflow: auto; }
 .status { padding: 1em; color: var(--muted); font-size: .8125rem; }

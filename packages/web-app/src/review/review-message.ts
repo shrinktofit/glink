@@ -27,7 +27,9 @@ export function formatReviewMessage(
       `## 评论 ${index + 1}：${source.projectName} / ${source.path}`,
       `工作树：${source.worktreePath}`,
       `比较：${reviewComparisonLabels[source.comparison]}`
-      + (source.commit ? ` ${source.commit}` : source.head ? `（HEAD ${source.head}）` : ''),
+      + (source.commit
+        ? ` ${source.baseCommit ? `${source.baseCommit} → ` : ''}${source.commit}`
+        : source.head ? `（HEAD ${source.head}）` : ''),
       `选区：${side} L${range.startLineNumber}:${range.startColumn}`
       + `–L${range.endLineNumber}:${range.endColumn}`,
       comment.body,

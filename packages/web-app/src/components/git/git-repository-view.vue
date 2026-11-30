@@ -61,7 +61,7 @@ const error = ref('');
 const overviewError = ref('');
 const refreshKey = ref(0);
 const historyRefreshKey = ref(0);
-const selectedCommit = ref<string>();
+const selectedCommits = ref<string[]>([]);
 const checkoutTarget = ref<string>();
 const branchToDelete = ref<string>();
 const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
@@ -108,7 +108,7 @@ const reviewScope = computed(() => ({
 }));
 provideReviewScope(reviewScope, ({ source }) => {
   if (source.comparison === ReviewComparison.commit) {
-    selectCommit(source.commit!);
+    selectCommit(source.commit!, source.baseCommit);
   } else {
     view.value = GitView.localChanges;
     const staged = source.comparison === ReviewComparison.staged;
@@ -366,8 +366,8 @@ function selectFile(file: GitFileChange, staged: boolean) {
   selectedFile.value = { file, staged };
 }
 
-function selectCommit(sha: string) {
-  selectedCommit.value = sha;
+function selectCommit(sha: string, baseCommit?: string) {
+  selectedCommits.value = baseCommit ? [sha, baseCommit] : [sha];
   view.value = GitView.history;
 }
 
@@ -463,7 +463,7 @@ onBeforeUnmount(() => {
     <template #second>
       <git-history-view
         v-show="view === GitView.history"
-        v-model="selectedCommit"
+        v-model="selectedCommits"
         :refresh-key="historyRefreshKey"
         :references="references"
         :worktrees="overview?.worktrees ?? []"

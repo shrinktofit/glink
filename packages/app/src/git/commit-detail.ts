@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { runGit } from './run-git.ts';
 import {
   GitDiffType,
   type FileDiffResponse,
@@ -9,25 +8,16 @@ import {
   type GitCommitFileResponse,
 } from '@glink/protocol/git';
 
-const execFileAsync = promisify(execFile);
-
-async function runGit(repoPath: string, args: string[]) {
-  const { stdout } = await execFileAsync('git', ['-C', repoPath, ...args], {
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-  });
-  return stdout;
-}
-
-export async function readCommitDetail(repoPath: string, sha: string): Promise<GitCommitDetail> {
+export async function readCommitDetail(
+  repoPath: string, sha: string, baseSha?: string, signal?: AbortSignal,
+): Promise<GitCommitDetail> {
   const metadata = await runGit(repoPath, [
     'show',
     '-s',
     '--no-show-signature',
     '--format=%H%x00%P%x00%B%x00%an%x00%ae%x00%aI',
     sha,
-  ]);
+  ], { signal });
   const [
     commitSha,
     parentText,
@@ -37,6 +27,7 @@ export async function readCommitDetail(repoPath: string, sha: string): Promise<G
     date,
   ] = metadata.split('\0');
   const parents = parentText ? parentText.split(' ') : [];
+  const base = baseSha ?? parents[0];
   const changes = await runGit(repoPath, [
     'diff-tree',
     '--no-commit-id',
@@ -45,8 +36,8 @@ export async function readCommitDetail(repoPath: string, sha: string): Promise<G
     '-r',
     '-z',
     '-M',
-    ...(parents.length ? [parents[0], commitSha] : ['--root', commitSha]),
-  ]);
+    ...(base ? [base, commitSha] : ['--root', commitSha]),
+  ], { signal });
   const fields = changes.split('\0');
   const files: GitFileChange[] = [];
   for (let index = 0; index < fields.length - 1;) {
@@ -60,6 +51,7 @@ export async function readCommitDetail(repoPath: string, sha: string): Promise<G
   }
   return {
     sha: commitSha,
+    baseSha: base,
     parents,
     subject: message.split('\n')[0],
     message: message.trimEnd(),
@@ -70,7 +62,9 @@ export async function readCommitDetail(repoPath: string, sha: string): Promise<G
   };
 }
 
-async function readCommitFile(repoPath: string, sha: string, path: string) {
+async function readCommitFile(
+  repoPath: string, sha: string, path: string, signal?: AbortSignal,
+) {
   const entry = await runGit(repoPath, [
     '--literal-pathspecs',
     'ls-tree',
@@ -78,7 +72,7 @@ async function readCommitFile(repoPath: string, sha: string, path: string) {
     sha,
     '--',
     path,
-  ]);
+  ], { signal });
   const [mode, , objectSha] = entry.slice(0, entry.indexOf('\t')).split(' ');
   if (!objectSha) {
     throw new Error('File is not present in the selected commit.');
@@ -89,7 +83,7 @@ async function readCommitFile(repoPath: string, sha: string, path: string) {
   if (mode === '040000') {
     throw new Error('Select a file, not a directory.');
   }
-  return runGit(repoPath, ['cat-file', 'blob', objectSha]);
+  return runGit(repoPath, ['cat-file', 'blob', objectSha], { signal });
 }
 
 export async function readCommitFiles(
@@ -118,18 +112,18 @@ export async function readCommitFileContent(
 }
 
 export async function readCommitDiff(
-  repoPath: string, sha: string, path: string,
+  repoPath: string, sha: string, path: string, baseSha?: string, signal?: AbortSignal,
 ): Promise<FileDiffResponse> {
-  const detail = await readCommitDetail(repoPath, sha);
+  const detail = await readCommitDetail(repoPath, sha, baseSha, signal);
   const file = detail.files.find((entry) => entry.path === path);
   if (!file) {
     throw new Error('File is not part of this commit.');
   }
-  const original = detail.parents.length && file.type !== GitDiffType.added
-    ? await readCommitFile(repoPath, detail.parents[0], file.originalPath ?? file.path)
+  const original = detail.baseSha && file.type !== GitDiffType.added
+    ? await readCommitFile(repoPath, detail.baseSha, file.originalPath ?? file.path, signal)
     : '';
   const modified = file.type !== GitDiffType.deleted
-    ? await readCommitFile(repoPath, detail.sha, file.path)
+    ? await readCommitFile(repoPath, detail.sha, file.path, signal)
     : '';
   if (original.includes('\0') || modified.includes('\0')) {
     throw new Error('Binary files cannot be displayed as text.');

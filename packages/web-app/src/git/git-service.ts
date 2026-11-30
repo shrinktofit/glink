@@ -126,13 +126,21 @@ export class GitService {
     return this._request<RepositoryOverview>(`${repositoryOverviewPath}?${query}`, { signal });
   }
 
-  getCommitDetail(repoPath: string, sha: string, signal?: AbortSignal) {
+  getCommitDetail(repoPath: string, sha: string, signal?: AbortSignal, baseSha?: string) {
     const query = new URLSearchParams({ repoPath, sha });
+    if (baseSha) {
+      query.set('base', baseSha);
+    }
     return this._request<GitCommitDetail>(`${commitDetailPath}?${query}`, { signal });
   }
 
-  getCommitDiff(repoPath: string, sha: string, path: string, signal?: AbortSignal) {
+  getCommitDiff(
+    repoPath: string, sha: string, path: string, signal?: AbortSignal, baseSha?: string,
+  ) {
     const query = new URLSearchParams({ repoPath, sha, path });
+    if (baseSha) {
+      query.set('base', baseSha);
+    }
     return this._request<FileDiffResponse>(`${commitDiffPath}?${query}`, { signal });
   }
 

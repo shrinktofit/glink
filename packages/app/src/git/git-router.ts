@@ -105,7 +105,10 @@ export function createGitRouter(hosting: GitHostingService) {
   });
 
   router.get('/commit-detail', async (c) => {
-    return c.json(await readCommitDetail(repositoryPath(c), commitSha(c)));
+    const base = c.req.query('base') === undefined ? undefined : commitSha(c, 'base');
+    return c.json(await readCommitDetail(
+      repositoryPath(c), commitSha(c), base, c.req.raw.signal,
+    ));
   });
 
   router.get('/commit-files', async (c) => {
@@ -117,7 +120,10 @@ export function createGitRouter(hosting: GitHostingService) {
   });
 
   router.get('/commit-diff', async (c) => {
-    return c.json(await readCommitDiff(repositoryPath(c), commitSha(c), filePath(c)));
+    const base = c.req.query('base') === undefined ? undefined : commitSha(c, 'base');
+    return c.json(await readCommitDiff(
+      repositoryPath(c), commitSha(c), filePath(c), base, c.req.raw.signal,
+    ));
   });
 
   router.get('/commits', async (c) => {
@@ -212,8 +218,8 @@ function repositoryPath(c: Context) {
   return path;
 }
 
-function commitSha(c: Context) {
-  const sha = c.req.query('sha');
+function commitSha(c: Context, field = 'sha') {
+  const sha = c.req.query(field);
   if (!sha || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha)) {
     throw new HTTPException(400, { message: 'A full commit SHA is required.' });
   }

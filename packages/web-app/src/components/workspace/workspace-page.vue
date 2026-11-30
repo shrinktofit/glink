@@ -118,9 +118,25 @@ const diffTitle = computed(() => {
     ? grouped.value ? `${project?.name} / ${selection.value.path}` : selection.value.path
     : undefined;
 });
-const selectedCommit = ref<WorkspaceCommit>();
-const reviewCommit = ref<{ projectId: string; sha: string }>();
-const detailCommit = computed(() => reviewCommit.value ?? selectedCommit.value);
+const selectedCommits = ref<WorkspaceCommit[]>([]);
+const reviewCommit = ref<{ projectId: string; sha: string; baseCommit?: string }>();
+const detailCommit = computed(() => reviewCommit.value ?? selectedCommits.value[0]);
+const comparisonBase = computed(() => reviewCommit.value
+  ? reviewCommit.value.baseCommit
+  : selectedCommits.value.length === 2 ? selectedCommits.value[1].sha : undefined);
+const selectionError = computed(() => {
+  if (reviewCommit.value) {
+    return undefined;
+  }
+  if (selectedCommits.value.length > 2) {
+    return t('git.selectOneOrTwoCommits');
+  }
+  if (selectedCommits.value.length === 2
+    && selectedCommits.value[0].projectId !== selectedCommits.value[1].projectId) {
+    return t('git.selectCommitsInSameProject');
+  }
+  return undefined;
+});
 const commitProject = computed(() =>
   workspace.value.projects.find((project) => project.id === detailCommit.value?.projectId),
 );
@@ -139,9 +155,13 @@ provideReviewScope(computed(() => ({
   }
   if (source.comparison === ReviewComparison.commit) {
     tab.value = WorkspaceTab.history;
-    reviewCommit.value = { projectId: project.id, sha: source.commit! };
-    selectedCommit.value = commits.value.find((commit) => commit.projectId === project.id
-      && commit.sha === source.commit);
+    reviewCommit.value = {
+      projectId: project.id,
+      sha: source.commit!,
+      baseCommit: source.baseCommit,
+    };
+    selectedCommits.value = commits.value.filter((commit) => commit.projectId === project.id
+      && (commit.sha === source.commit || commit.sha === source.baseCommit));
   } else {
     tab.value = WorkspaceTab.local;
     const staged = source.comparison === ReviewComparison.staged;
@@ -165,9 +185,9 @@ const reviewSource = computed<ReviewSource | undefined>(() => {
     : undefined;
 });
 
-function selectHistoryCommit(commit: WorkspaceCommit | undefined) {
+function selectHistoryCommits(commits: WorkspaceCommit[]) {
   reviewCommit.value = undefined;
-  selectedCommit.value = commit;
+  selectedCommits.value = commits;
 }
 
 const result = ref<WorkspaceCommitResult>();
@@ -253,10 +273,9 @@ watch(selectedProjectSet, (ids) => {
 });
 
 watch(visibleCommits, (commits) => {
-  if (!commits.some((commit) => commit.projectId === selectedCommit.value?.projectId
-    && commit.sha === selectedCommit.value.sha)) {
-    selectedCommit.value = commits[0];
-  }
+  const retained = commits.filter((commit) => selectedCommits.value.some((selected) =>
+    selected.projectId === commit.projectId && selected.sha === commit.sha));
+  selectedCommits.value = retained.length ? retained : commits.slice(0, 1);
 });
 
 watch([selectedProjectIds, historyRefreshKey], async ([ids], [previousIds]) => {
@@ -869,27 +888,28 @@ onUnmounted(() => {
         >
           <template #first>
             <workspace-history
-              :model-value="selectedCommit"
+              :model-value="selectedCommits"
               :workspace="workspace"
               :commits="visibleCommits"
               :show-project-names="grouped"
               :loading="historyLoading"
               :ready="historyReady"
-              @update:model-value="selectHistoryCommit"
+              @update:model-value="selectHistoryCommits"
             />
           </template><template #second>
             <workspace-commit-detail
-              v-if="detailCommit && commitProject"
+              v-if="detailCommit && commitProject && !selectionError"
               :key="commitProject.id"
               :project="commitProject"
               :sha="detailCommit.sha"
+              :base-sha="comparisonBase"
               :git-service="app.gitService"
             />
             <div
               v-else
               class="ws-empty"
             >
-              {{ t('workspace.selectCommit') }}
+              {{ selectionError ?? t('workspace.selectCommit') }}
             </div>
           </template>
         </split-pane>

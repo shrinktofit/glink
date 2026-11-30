@@ -211,7 +211,7 @@ describe('Commit checkout entry and repository refresh', () => {
     const repo = new GitRepoService(service, 'C:/fixture');
     const wrapper = mount(CommitGraph, {
       attachTo: document.body,
-      props: { modelValue: oldHead },
+      props: { modelValue: [oldHead] },
       global: { provide: { [gitRepoServiceKey as symbol]: repo } },
     });
     await flushPromises();

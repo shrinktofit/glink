@@ -193,6 +193,7 @@ export interface CommitGraphResponse {
 }
 
 export interface GitCommitDetail extends GitCommit {
+  baseSha?: string;
   message: string;
   authorEmail: string;
   files: GitFileChange[];
