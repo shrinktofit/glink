@@ -69,7 +69,11 @@ const executionSummary = computed(() => {
     return progress.value && t(`worktreeDeletion.phases.${progress.value.phase}`);
   }
   if (!result.value) {
-    return t('worktreeDeletion.incomplete');
+    return error.value && progress.value
+      ? t('worktreeDeletion.interrupted', {
+        phase: t(`worktreeDeletion.phases.${progress.value.phase}`),
+      })
+      : t('worktreeDeletion.incomplete');
   }
   if (result.value.failed) {
     return t('worktreeDeletion.stopped');
@@ -77,6 +81,18 @@ const executionSummary = computed(() => {
   return result.value.recordErrors.length
     ? t('worktreeDeletion.recordsIncomplete')
     : t('worktreeDeletion.complete');
+});
+const executionState = computed(() => {
+  if (working.value) {
+    return PreflightState.inProgress;
+  }
+  if (error.value || result.value?.failed) {
+    return PreflightState.error;
+  }
+  if (!result.value || result.value.recordErrors.length) {
+    return PreflightState.warn;
+  }
+  return PreflightState.ok;
 });
 
 async function prepare() {
@@ -253,32 +269,21 @@ onMounted(() => {
         <p class="warning">
           {{ t('worktreeDeletion.irreversible') }}
         </p>
-        <ul>
+        <p
+          v-if="plan.worktrees.some((target) => target.main)"
+          class="warning"
+        >
+          {{ t('worktreeDeletion.repositoryData') }}
+        </p>
+        <ul
+          v-if="plan.worktrees.length > 1"
+          :aria-label="t('worktreeDeletion.targets')"
+        >
           <li
             v-for="target in plan.worktrees"
             :key="target.path"
           >
-            <strong>{{ target.main
-              ? t('worktreeDeletion.mainWorktree')
-              : t('worktreeDeletion.linkedWorktree') }}</strong>
             <span class="path">{{ target.path }}</span>
-            <small
-              v-if="target.main"
-              class="warning"
-            >{{ t('worktreeDeletion.repositoryData') }}</small>
-            <small v-else-if="target.branch">
-              {{ t('worktreeDeletion.keepBranch', {
-                branch: target.branch.replace('refs/heads/', ''),
-              }) }}
-            </small>
-            <small v-else>{{ t('worktreeDeletion.keepRepository') }}</small>
-            <small v-if="target.detached">
-              {{ t('worktreeDeletion.detachedHead', { head: target.head }) }}
-            </small>
-            <small
-              v-if="!target.main && target.head && !target.survivingRefs.length"
-              class="warning"
-            >{{ t('worktreeDeletion.commitRisk') }}</small>
           </li>
         </ul>
         <template v-if="plan.references.length">
@@ -305,7 +310,10 @@ onMounted(() => {
       class="execution"
       :aria-label="t('worktreeDeletion.executionProgress')"
     >
-      <ol class="progress-list execution-targets">
+      <ol
+        v-if="executionRows.length > 1"
+        class="progress-list execution-targets"
+      >
         <li
           v-for="target in executionRows"
           :key="target.path"
@@ -342,31 +350,61 @@ onMounted(() => {
         </li>
       </ol>
       <div
-        class="execution-summary"
+        v-if="executionRows.length === 1 || !progress?.worktreePath || !working"
+        class="execution-status"
+        :class="executionState"
         role="status"
         aria-live="polite"
       >
-        <span>{{ t('worktreeDeletion.completedCount', {
-          completed, total: executionRows.length,
-        }) }}</span>
-        <span class="current-operation">
-          <v-progress-circular
-            v-if="working"
-            indeterminate
-            :size="14"
-            :width="2"
-            aria-hidden="true"
+        <v-progress-circular
+          v-if="working"
+          indeterminate
+          :size="16"
+          :width="2"
+          :aria-label="t('worktreeDeletion.deleting')"
+        />
+        <svg
+          v-else
+          class="check-icon"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path
+            v-if="executionState === PreflightState.ok"
+            d="m3 8 3 3 7-8"
           />
-          {{ executionSummary }}
-        </span>
+          <path
+            v-else-if="executionState === PreflightState.warn"
+            d="M8 2 1.5 14h13L8 2ZM8 6v4m0 1.5v.5"
+          />
+          <path
+            v-else
+            d="m3 3 10 10M13 3 3 13"
+          />
+        </svg>
+        <span>{{ executionSummary }}</span>
       </div>
-      <v-progress-linear
-        :model-value="completed / executionRows.length * 100"
-        :height="4"
-        rounded
-        color="primary"
-        :aria-label="t('worktreeDeletion.completedLabel')"
-      />
+      <template v-if="executionRows.length > 1">
+        <div
+          class="execution-summary"
+          role="status"
+          aria-live="polite"
+        >
+          {{ t('worktreeDeletion.completedCount', {
+            completed, total: executionRows.length,
+          }) }}
+        </div>
+        <v-progress-linear
+          :model-value="completed / executionRows.length * 100"
+          :height="4"
+          rounded
+          color="primary"
+          :aria-label="t('worktreeDeletion.completedLabel')"
+        />
+      </template>
     </section>
     <template v-if="result">
       <p
@@ -435,21 +473,19 @@ onMounted(() => {
   background: var(--ws-side); color: var(--ws-text); overflow: auto; }
 .delete-dialog::backdrop { background: #18223466; }
 .progress-list { list-style: none; padding: 0; margin: 1em 0; }
-.check-heading { display: flex; align-items: center; gap: .65em; }
+.check-heading, .execution-status { display: flex; align-items: center; gap: .65em; }
 .check-icon { width: 1em; text-align: center; flex-shrink: 0; font-weight: 700; }
-.progress-list .pending { color: #9299a3; }
-.progress-list .in-progress { color: var(--ws-text); }
-.progress-list .ok { color: #25804b; }
-.progress-list .warn { color: #a9750a; }
-.progress-list .error { color: #c13b35; }
+.execution .pending { color: #9299a3; }
+.execution .in-progress { color: var(--ws-text); }
+.execution .ok { color: #25804b; }
+.execution .warn { color: #a9750a; }
+.execution .error { color: #c13b35; }
 .execution { margin: 1em 0 1.5em; }
 .execution-targets > li { margin: 1em 0; }
 .execution-targets .path { opacity: .8; }
 .execution-targets p { margin-bottom: 0; }
 .target-step { margin-top: .35em; }
-.execution-summary { display: flex; justify-content: space-between; align-items: center;
-  flex-wrap: wrap; gap: .5em 1em; margin: 1.2em 0 .6em; font-size: .9em; }
-.current-operation { display: inline-flex; align-items: center; gap: .5em; }
+.execution-summary { margin: 1.2em 0 .6em; font-size: .9em; }
 .check-detail {
   margin: .3em 0 0 1.8em;
   white-space: pre-wrap;
@@ -461,7 +497,6 @@ p, ul { margin-bottom: 1em; }
 ul { padding-left: 1.4em; }
 li { margin: .5em 0; }
 .path { display: block; overflow-wrap: anywhere; font-size: .9em; }
-small { display: block; margin-top: .2em; }
 .warning { color: #a33a27; }
 .destructive { background: #ac342b; color: white; }
 footer { flex-wrap: wrap; }

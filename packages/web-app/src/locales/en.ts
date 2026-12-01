@@ -191,15 +191,10 @@ export default {
     checking: 'Checking worktree and workspace references…',
     irreversible: 'This cannot be undone. Uncommitted changes, untracked files and ignored '
       + 'files will be deleted.',
-    mainWorktree: 'Main worktree',
-    linkedWorktree: 'Linked worktree',
+    targets: 'Worktrees to delete',
     repositoryData: 'Local repository data, including local branches, stashes and unpushed '
       + 'commits, will be deleted. Submodule repository data will be removed with '
       + 'its parent repository.',
-    keepBranch: 'Keep repository and branch {branch}.',
-    keepRepository: 'Keep repository and branches.',
-    detachedHead: 'Detached HEAD: {head}',
-    commitRisk: 'No surviving reference retains the current commit. It may be lost.',
     removeReferences: 'Also remove projects and connections from these workspaces:',
     noReferences: 'No workspace references this worktree.',
     executionProgress: 'Deletion progress',

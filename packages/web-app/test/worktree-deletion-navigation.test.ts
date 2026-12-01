@@ -2,16 +2,23 @@
 import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
+import { VProgressCircular } from 'vuetify/components/VProgressCircular';
+import { VProgressLinear } from 'vuetify/components/VProgressLinear';
 import { defineComponent, ref } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GitDiffType,
   PreflightState,
+  WorktreePreflightCheck,
+  WorktreeDeletionPhase,
   worktreePreflightChecks,
   type RepositoryOverview,
   type WorktreeDeletionPlan,
+  type WorktreeDeletionProgress,
+  type WorktreeDeletionReference,
   type WorktreeDeletionResult,
+  type WorktreeDeletionTarget,
   type WorktreePreflightProgress,
 } from '@glink/protocol/git';
 import { appKey } from '../src/app-context.ts';
@@ -38,14 +45,16 @@ const linkedTarget = {
 
 async function openDeletion(options: {
   currentPath?: string;
-  targets?: Array<typeof linkedTarget>;
+  targets?: WorktreeDeletionTarget[];
+  references?: WorktreeDeletionReference[];
+  reviewDetail?: string;
 } = {}) {
   const targets = options.targets ?? [linkedTarget];
   const plan: WorktreeDeletionPlan = {
     token: 'confirmation',
     worktreePath: targets.at(-1)!.path,
     worktrees: targets,
-    references: [],
+    references: options.references ?? [],
   };
   let deleted: string[] = [];
 
@@ -80,7 +89,9 @@ async function openDeletion(options: {
     unstaged: [],
   });
   vi.spyOn(git, 'getFileDiff').mockResolvedValue({ original: 'before', modified: 'after' });
-  const remove = vi.fn((): Promise<WorktreeDeletionResult> => {
+  const remove = vi.fn((
+    _token: string, _onProgress: (progress: WorktreeDeletionProgress) => void,
+  ): Promise<WorktreeDeletionResult> => {
     deleted = targets.map((target) => target.path);
     return Promise.resolve({ deleted, remaining: [], recordErrors: [] });
   });
@@ -120,7 +131,9 @@ async function openDeletion(options: {
         _path: string, onProgress: (progress: WorktreePreflightProgress) => void,
       ) => {
         for (const { id } of worktreePreflightChecks) {
-          onProgress({ id, state: PreflightState.ok });
+          onProgress(id === WorktreePreflightCheck.review && options.reviewDetail
+            ? { id, state: PreflightState.warn, detail: options.reviewDetail }
+            : { id, state: PreflightState.ok });
         }
         return Promise.resolve(plan);
       }),
@@ -139,6 +152,7 @@ async function openDeletion(options: {
     attachTo: document.body,
     global: {
       plugins: [createPinia(), router],
+      components: { VProgressCircular, VProgressLinear },
       provide: { [appKey as symbol]: app },
       stubs: { GitHistoryView: true, DiffView: { template: '<div data-reader />' } },
     },
@@ -161,6 +175,171 @@ async function openDeletion(options: {
     confirm,
   };
 }
+
+describe('Worktree deletion confirmation information', () => {
+  it.each([false, true])('omits single-target metadata while retaining warnings; main: %s',
+    async (main) => {
+      /// @case One worktree has a preflight warning and a workspace project reference.
+      /// @expect Show its path once, preserve risk and reference details, and omit type and HEAD.
+      const head = 'b'.repeat(40);
+      const { wrapper } = await openDeletion({
+        targets: [{
+          ...linkedTarget,
+          main,
+          head,
+          changes: true,
+        }],
+        reviewDetail: 'Uncommitted changes will be deleted.',
+        references: [{
+          workspaceId: 'workspace',
+          workspaceName: 'Workspace',
+          projectId: 'project',
+          projectName: 'Project',
+          worktreePath: linkedPath,
+        }],
+      });
+      const dialog = wrapper.get('dialog');
+      expect(dialog.text().split(linkedPath)).toHaveLength(2);
+      expect(dialog.text()).not.toContain(head);
+      expect(dialog.text()).not.toContain('Linked worktree');
+      expect(dialog.text()).not.toContain('Main worktree');
+      expect(dialog.text()).toContain('Uncommitted changes will be deleted.');
+      expect(dialog.text()).toContain('Workspace / Project');
+      expect(dialog.text()).toContain('This cannot be undone.');
+      expect(dialog.text().includes('Local repository data, including local branches'))
+        .toBe(main);
+    },
+  );
+
+  it('lists every deletion target when submodule worktrees are included', async () => {
+    /// @case A linked worktree and its submodule are both scheduled for deletion.
+    /// @expect Keep the complete ordered scope and repository-data warning without HEAD metadata.
+    const childPath = `${linkedPath}/child`;
+    const head = 'b'.repeat(40);
+    const { wrapper } = await openDeletion({
+      targets: [
+        {
+          ...linkedTarget,
+          path: childPath,
+          mainWorktreePath: childPath,
+          main: true,
+          head,
+        },
+        { ...linkedTarget, head },
+      ],
+    });
+    const dialog = wrapper.get('dialog');
+    expect(dialog.findAll('ul[aria-label="Worktrees to delete"] > li')
+      .map((item) => item.text())).toEqual([childPath, linkedPath]);
+    expect(dialog.text()).not.toContain(head);
+    expect(dialog.text()).toContain('Local repository data, including local branches');
+  });
+});
+
+describe('Worktree deletion execution information', () => {
+  it.each([false, true])('shows one current step for a single target; interrupted: %s',
+    async (interrupted) => {
+      /// @case A single worktree is collecting links, then completes or loses its progress stream.
+      /// @expect Show the path, operation and activity icon once; keep the outcome explicit.
+      const { wrapper, remove, confirm } = await openDeletion({ currentPath: otherPath });
+      const pending = Promise.withResolvers<WorktreeDeletionResult>();
+      remove.mockImplementationOnce((_token, onProgress) => {
+        onProgress({
+          phase: WorktreeDeletionPhase.scan,
+          worktreePath: linkedPath,
+          completed: 0,
+          total: 1,
+        });
+        return pending.promise;
+      });
+      try {
+        await confirm();
+        const dialog = wrapper.get('dialog');
+        expect(dialog.text().split(linkedPath)).toHaveLength(2);
+        expect(dialog.text().split('Collect symbolic links and junctions')).toHaveLength(2);
+        expect(dialog.findAll('.v-progress-circular')).toHaveLength(1);
+        expect(dialog.findAll('[role="progressbar"]')).toHaveLength(1);
+        expect(dialog.text()).not.toContain('Deleted 0 / 1');
+      } finally {
+        if (interrupted) {
+          pending.reject(new Error('Progress connection lost. Deletion outcome is unknown.'));
+        } else {
+          pending.resolve({ deleted: [linkedPath], remaining: [], recordErrors: [] });
+        }
+        await flushPromises();
+      }
+      const execution = wrapper.get('.execution');
+      expect(execution.findAll('.v-progress-circular')).toHaveLength(0);
+      if (interrupted) {
+        expect(execution.text()).toContain('Collect symbolic links and junctions');
+        expect(wrapper.text()).toContain('Deletion outcome is unknown.');
+        expect(execution.text()).not.toContain('Deletion complete');
+      } else {
+        expect(execution.text()).toBe('Deletion complete');
+      }
+    },
+  );
+
+  it('keeps target steps and counts while showing global cleanup only once', async () => {
+    /// @case A submodule and its parent are deleted before workspace records are cleaned.
+    /// @expect Show one activity icon and operation, retain per-target results and overall counts.
+    const childPath = `${linkedPath}/child`;
+    const { wrapper, remove, confirm } = await openDeletion({
+      currentPath: otherPath,
+      targets: [
+        {
+          ...linkedTarget,
+          path: childPath,
+          mainWorktreePath: childPath,
+          main: true,
+        },
+        linkedTarget,
+      ],
+    });
+    const pending = Promise.withResolvers<WorktreeDeletionResult>();
+    let report!: (progress: WorktreeDeletionProgress) => void;
+    remove.mockImplementationOnce((_token, onProgress) => {
+      report = onProgress;
+      return pending.promise;
+    });
+    try {
+      await confirm();
+      report({
+        phase: WorktreeDeletionPhase.scan,
+        worktreePath: childPath,
+        completed: 0,
+        total: 2,
+      });
+      await flushPromises();
+      const execution = wrapper.get('.execution');
+      expect(execution.text().split('Collect symbolic links and junctions')).toHaveLength(2);
+      expect(execution.findAll('.v-progress-circular')).toHaveLength(1);
+      expect(execution.text()).toContain('Deleted 0 / 2 worktrees');
+      report({
+        phase: WorktreeDeletionPhase.deleted,
+        worktreePath: childPath,
+        completed: 1,
+        total: 2,
+      });
+      report({
+        phase: WorktreeDeletionPhase.deleted,
+        worktreePath: linkedPath,
+        completed: 2,
+        total: 2,
+      });
+      report({ phase: WorktreeDeletionPhase.records, completed: 2, total: 2 });
+      await flushPromises();
+      expect(execution.text().split('Remove workspace project and dependency records'))
+        .toHaveLength(2);
+      expect(execution.findAll('.v-progress-circular')).toHaveLength(1);
+      expect(execution.text()).toContain('Deleted 2 / 2 worktrees');
+    } finally {
+      pending.resolve({ deleted: [childPath, linkedPath], remaining: [], recordErrors: [] });
+      await flushPromises();
+    }
+    expect(wrapper.get('.execution').text()).toContain('Deletion complete');
+  });
+});
 
 describe('Navigation and reading context after worktree deletion', () => {
   it('updates another worktree without resetting the current reader or draft', async () => {
@@ -272,7 +451,7 @@ describe('Navigation and reading context after worktree deletion', () => {
       }
       await confirm();
       expect(router.currentRoute.value.name).toBe(RouteName.starter);
-      expect(wrapper.text()).toContain('Deleted 1 / 1 worktrees');
+      expect(wrapper.text()).toContain('Deletion complete');
       expect(remove).toHaveBeenCalledOnce();
     },
   );
