@@ -10,7 +10,7 @@ defineProps<{ worktreePath: string }>();
 <template>
   <main class="repository-page">
     <git-worktree-panel
-      :key="app.deletionVersion.value"
+      :metadata-refresh-key="app.deletionVersion.value"
       :worktree-path="worktreePath"
       @ready="recents.recordWorktree($event)"
     />

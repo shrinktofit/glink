@@ -226,6 +226,7 @@ export class WorktreeDeletionService {
         worktrees: targets.map(({
           path,
           main,
+          mainWorktreePath,
           branch,
           head,
           survivingRefs,
@@ -235,6 +236,7 @@ export class WorktreeDeletionService {
           ({
             path,
             main,
+            mainWorktreePath,
             branch,
             head,
             survivingRefs,

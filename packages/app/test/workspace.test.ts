@@ -487,6 +487,14 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     const plan = await request<WorktreeDeletionPlan>(
       'worktree-deletion/plan', 'POST', { worktreePath: linked },
     );
+    expect(plan.worktrees).toMatchObject([
+      {
+        path: join(linked, 'child'),
+        main: true,
+        mainWorktreePath: join(linked, 'child').replaceAll('\\', '/'),
+      },
+      { path: linked, main: false, mainWorktreePath: main.replaceAll('\\', '/') },
+    ]);
     const events = await executeDeletion(plan.token);
     const progress = events.flatMap((event) => 'progress' in event ? [event.progress] : []);
     expect(progress[0]).toMatchObject({ phase: 'queued', completed: 0, total: 2 });

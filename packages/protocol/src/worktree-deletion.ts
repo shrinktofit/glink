@@ -5,6 +5,7 @@ export const worktreeDeletionPath = '/api/worktree-deletion';
 export interface WorktreeDeletionTarget {
   path: string;
   main: boolean;
+  mainWorktreePath: string;
   branch?: string;
   head?: string;
   /** References containing HEAD that will remain after this deletion. */

@@ -33,7 +33,11 @@ import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../revi
 
 const { t } = useI18n();
 
-const props = defineProps<{ repo: GitRepoService; canGoBack: boolean }>();
+const props = withDefaults(defineProps<{
+  repo: GitRepoService;
+  canGoBack: boolean;
+  metadataRefreshKey?: number;
+}>(), { metadataRefreshKey: 0 });
 const emit = defineEmits<{
   openRepository: [path: string];
   back: [];
@@ -422,6 +426,17 @@ function refreshOnFocus() {
     void refresh();
   }
 }
+
+watch(() => props.metadataRefreshKey, () => {
+  if (!statusReady.value) {
+    void refresh();
+    return;
+  }
+  controller?.abort();
+  metadataController?.abort();
+  overviewError.value = '';
+  void refreshMetadata();
+});
 
 onMounted(() => {
   void refresh();

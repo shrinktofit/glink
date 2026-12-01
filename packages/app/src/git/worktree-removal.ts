@@ -167,6 +167,9 @@ export async function inspectRemoval(
       gitDir,
       commonDir,
       main,
+      mainWorktreePath: main
+        ? top
+        : entries[0].find((field) => field.startsWith('worktree '))!.slice(9),
       indexPath,
       head,
       survivingRefs: [],

@@ -6,7 +6,7 @@ import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
 import GitRepositoryView from './git-repository-view.vue';
 
-const props = defineProps<{ worktreePath: string }>();
+const props = defineProps<{ worktreePath: string; metadataRefreshKey: number }>();
 const emit = defineEmits<{ ready: [worktreePath: string] }>();
 const app = inject(appKey)!;
 const router = useRouter();
@@ -31,6 +31,7 @@ function openRepository(path: string) {
   <git-repository-view
     :key="activeRepo.repoPath"
     :repo="activeRepo"
+    :metadata-refresh-key="metadataRefreshKey"
     :can-go-back="canGoBack"
     @open-repository="openRepository"
     @back="router.back()"

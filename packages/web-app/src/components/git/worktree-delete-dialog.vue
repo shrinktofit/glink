@@ -147,14 +147,7 @@ async function remove() {
     });
     if (result.value.deleted.length) {
       recents.removeWorktrees(result.value.deleted);
-      const route = app.router.currentRoute.value;
-      const current = String(route.params.worktreePath ?? '').replaceAll('\\', '/').toLowerCase();
-      if (route.name === RouteName.worktree && result.value.deleted.some((path) => {
-        const root = path.replaceAll('\\', '/').toLowerCase();
-        return current === root || current.startsWith(`${root}/`);
-      })) {
-        await app.router.replace({ name: RouteName.workspaceStarter });
-      }
+      await leaveDeletedWorktree(result.value.deleted);
       app.deletionVersion.value++;
       await app.refreshCatalog();
     }
@@ -162,6 +155,41 @@ async function remove() {
     error.value = String(cause);
   } finally {
     working.value = false;
+  }
+}
+
+async function leaveDeletedWorktree(deleted: readonly string[]) {
+  const route = app.router.currentRoute.value;
+  if (route.name !== RouteName.worktree) {
+    return;
+  }
+  const current = String(route.params.worktreePath).replaceAll('\\', '/').toLowerCase();
+  const target = executionPlan.value!.worktrees.find((entry) => {
+    const root = entry.path.replaceAll('\\', '/').toLowerCase();
+    return deleted.includes(entry.path) && (current === root || current.startsWith(`${root}/`));
+  });
+  if (!target) {
+    return;
+  }
+  if (!target.main) {
+    try {
+      const main = await app.gitService.getRepositoryOverview(target.mainWorktreePath);
+      if (app.router.currentRoute.value !== route) {
+        return;
+      }
+      const failure = await app.router.replace({
+        name: RouteName.worktree,
+        params: { worktreePath: main.rootPath.replaceAll('\\', '/') },
+      });
+      if (!failure) {
+        return;
+      }
+    } catch (cause: unknown) {
+      console.warn('Cannot open the main worktree after deletion.', cause);
+    }
+  }
+  if (app.router.currentRoute.value === route) {
+    await app.router.replace({ name: RouteName.starter });
   }
 }
 
