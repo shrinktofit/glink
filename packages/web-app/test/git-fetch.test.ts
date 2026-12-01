@@ -2,7 +2,7 @@
 import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RepositoryOverview } from '@glink/protocol/git';
 import GitRepositorySidebar from '../src/components/git/git-repository-sidebar.vue';
 import GitRepositoryView from '../src/components/git/git-repository-view.vue';
@@ -13,6 +13,7 @@ import { GitRepoService } from '../src/git/git-repo-service.ts';
 import { appKey } from '../src/app-context.ts';
 
 enableAutoUnmount(afterEach);
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 const overview: RepositoryOverview = {
@@ -39,7 +40,10 @@ function openSidebar() {
       busy: false,
       canGoBack: false,
     },
-    global: { provide: { [appKey as symbol]: {} } },
+    global: {
+      plugins: [createPinia()],
+      provide: { [appKey as symbol]: {} },
+    },
   });
 }
 

@@ -11,6 +11,7 @@ import TreeDisclosure from '../tree-disclosure.vue';
 import { GitView } from './git-navigation.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
 import type { WorktreeModificationResult } from '../../git/use-worktree-modifications.ts';
+import { useExpansionState } from '../../ui-state/use-expansion-state.ts';
 
 const { t } = useI18n();
 
@@ -47,6 +48,31 @@ const emit = defineEmits<{
 const filter = ref('');
 const name = computed(() => props.repoPath.split(/[\\/]/).at(-1));
 const query = computed(() => filter.value.toLocaleLowerCase());
+enum SidebarSection {
+  worktrees = 'worktrees',
+  branches = 'branches',
+  remotes = 'remotes',
+  tags = 'tags',
+  stashes = 'stashes',
+  submodules = 'submodules',
+}
+const { isExpanded, setExpanded } = useExpansionState(
+  () => JSON.stringify([
+    'repository-sidebar',
+    props.repoPath.replaceAll('\\', '/').replace(/\/+$/, ''),
+  ]),
+  () => [
+    ...Object.values(SidebarSection),
+    ...(props.overview?.remotes.map((remote) => `remote:${remote.name}`) ?? []),
+  ],
+  () => props.overview !== undefined,
+  false,
+);
+
+function rememberExpansion(id: string, event: Event) {
+  setExpanded([id], (event.currentTarget as HTMLDetailsElement).open);
+}
+
 const worktrees = computed(() => props.overview?.worktrees.filter((entry) => {
   return `${entry.path} ${entry.branch ?? ''}`.toLocaleLowerCase().includes(query.value);
 }).map((worktree) => {
@@ -183,7 +209,10 @@ function fetchContext() {
       {{ error }}
     </p>
     <div class="sections">
-      <details open>
+      <details
+        :open="isExpanded(SidebarSection.worktrees)"
+        @toggle="rememberExpansion(SidebarSection.worktrees, $event)"
+      >
         <summary>
           <tree-disclosure />{{ t('git.worktrees') }} <small>{{ worktrees.length }}</small>
         </summary>
@@ -218,7 +247,10 @@ function fetchContext() {
           >⌑</span>
         </button>
       </details>
-      <details open>
+      <details
+        :open="isExpanded(SidebarSection.branches)"
+        @toggle="rememberExpansion(SidebarSection.branches, $event)"
+      >
         <summary>
           <tree-disclosure />{{ t('git.branches') }} <small>{{ branches.length }}</small>
         </summary>
@@ -238,7 +270,10 @@ function fetchContext() {
           </template>
         </file-tree>
       </details>
-      <details open>
+      <details
+        :open="isExpanded(SidebarSection.remotes)"
+        @toggle="rememberExpansion(SidebarSection.remotes, $event)"
+      >
         <summary
           :aria-busy="!!fetching"
           @contextmenu.prevent.stop="showFetchMenu($event)"
@@ -256,6 +291,8 @@ function fetchContext() {
           v-for="remote in remotes"
           :key="remote.name"
           class="remote"
+          :open="isExpanded(`remote:${remote.name}`)"
+          @toggle="rememberExpansion(`remote:${remote.name}`, $event)"
         >
           <summary
             :title="remote.fetchUrl"
@@ -277,7 +314,10 @@ function fetchContext() {
           </file-tree>
         </details>
       </details>
-      <details>
+      <details
+        :open="isExpanded(SidebarSection.tags)"
+        @toggle="rememberExpansion(SidebarSection.tags, $event)"
+      >
         <summary>
           <tree-disclosure />{{ t('git.tags') }} <small>{{ tags.length }}</small>
         </summary>
@@ -293,7 +333,10 @@ function fetchContext() {
           </template>
         </file-tree>
       </details>
-      <details open>
+      <details
+        :open="isExpanded(SidebarSection.stashes)"
+        @toggle="rememberExpansion(SidebarSection.stashes, $event)"
+      >
         <summary>
           <tree-disclosure />{{ t('git.stashes') }} <small>{{ stashes.length }}</small>
         </summary>
@@ -307,7 +350,10 @@ function fetchContext() {
           <span class="glyph">▤</span><span class="entry-name">{{ stash.subject }}</span>
         </button>
       </details>
-      <details>
+      <details
+        :open="isExpanded(SidebarSection.submodules)"
+        @toggle="rememberExpansion(SidebarSection.submodules, $event)"
+      >
         <summary>
           <tree-disclosure />{{ t('git.submodules') }} <small>{{ submodules.length }}</small>
         </summary>

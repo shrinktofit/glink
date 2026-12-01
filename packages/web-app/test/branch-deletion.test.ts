@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import './setup-vuetify.ts';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createPinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   branchDeletionChecks,
   BranchDeletionCheck,
@@ -16,6 +17,7 @@ import BranchDeleteDialog from '../src/components/git/branch-delete-dialog.vue';
 import GitRepositorySidebar from '../src/components/git/git-repository-sidebar.vue';
 
 enableAutoUnmount(afterEach);
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 const safePlan: BranchDeletionPlan = {
@@ -225,7 +227,10 @@ describe('Branch deletion confirmation and repository context menu', () => {
             ] }],
         },
       },
-      global: { provide: { [appKey as symbol]: {} } },
+      global: {
+        plugins: [createPinia()],
+        provide: { [appKey as symbol]: {} },
+      },
     });
     await wrapper.get('[aria-label="Branches"] [title="feature"]').trigger('contextmenu');
     expect(wrapper.find('[role="menu"]').exists()).toBe(false);
