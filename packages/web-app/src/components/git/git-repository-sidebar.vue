@@ -10,6 +10,7 @@ import FileTree from '../file-tree.vue';
 import TreeDisclosure from '../tree-disclosure.vue';
 import { GitView } from './git-navigation.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
+import type { WorktreeModificationResult } from '../../git/use-worktree-modifications.ts';
 
 const { t } = useI18n();
 
@@ -17,6 +18,7 @@ const props = defineProps<{
   overview?: RepositoryOverview;
   repoPath: string;
   changeCount: number;
+  modifications?: Readonly<Record<string, WorktreeModificationResult>>;
   busy: boolean;
   fetching?: boolean;
   error?: string;
@@ -47,6 +49,18 @@ const name = computed(() => props.repoPath.split(/[\\/]/).at(-1));
 const query = computed(() => filter.value.toLocaleLowerCase());
 const worktrees = computed(() => props.overview?.worktrees.filter((entry) => {
   return `${entry.path} ${entry.branch ?? ''}`.toLocaleLowerCase().includes(query.value);
+}).map((worktree) => {
+  const status = props.modifications?.[worktree.path];
+  const modified = status && 'modified' in status && status.modified;
+  let statusText = t('git.readingStatus');
+  if (worktree.bare || worktree.prunable) {
+    statusText = t('git.statusUnavailable');
+  } else if (status && 'error' in status) {
+    statusText = `${t('git.statusUnavailable')}: ${status.error}`;
+  } else if (status) {
+    statusText = modified ? t('git.uncommittedChanges') : t('git.clean');
+  }
+  return { ...worktree, modified, statusText };
 }) ?? []);
 const branches = computed(() => props.overview?.branches.filter((entry) => {
   return entry.name.toLocaleLowerCase().includes(query.value);
@@ -184,8 +198,11 @@ function fetchContext() {
           @click="emit('openRepository', worktree.path)"
         >
           <span
-            class="glyph"
-            aria-hidden="true"
+            class="glyph worktree-glyph"
+            :class="{ modified: worktree.modified }"
+            role="img"
+            :aria-label="worktree.statusText"
+            :title="`${worktree.path}\n${worktree.statusText}`"
           >▱</span>
           <span class="entry-name">
             {{ worktree.path.split('/').at(-1) }}
@@ -427,6 +444,18 @@ small { color: var(--muted); font-size: .85em; margin-left: .4em; }
   color: var(--muted);
   text-align: center;
   }
+.worktree-glyph { position: relative; }
+.worktree-glyph.modified::after {
+  content: '';
+  position: absolute;
+  right: -.15em;
+  bottom: .1em;
+  width: .38em;
+  height: .38em;
+  border: 1px solid var(--sidebar);
+  border-radius: 50%;
+  background: #d78a1f;
+}
 .current { font-weight: 600; }
 .secondary { font-weight: 400; }
 button:hover:not(:disabled) { background: var(--hover); }

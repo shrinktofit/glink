@@ -14,6 +14,7 @@ import { checkoutDetached, prepareCheckout } from './checkout.ts';
 import { readCommits } from './read-commits.ts';
 import { fetchRepository } from './fetch.ts';
 import { readRepositoryOverview } from './repository-overview.ts';
+import { readWorktreeModification } from './read-changes.ts';
 import {
   readCommitDetail,
   readCommitDiff,
@@ -136,6 +137,10 @@ export function createGitRouter(hosting: GitHostingService) {
 
   router.get('/status', async (c) => {
     return c.json(await readWorktreeStatus(repositoryPath(c), c.req.raw.signal));
+  });
+
+  router.get('/modification', async (c) => {
+    return c.json(await readWorktreeModification(repositoryPath(c), c.req.raw.signal));
   });
 
   router.get('/diff', async (c) => {

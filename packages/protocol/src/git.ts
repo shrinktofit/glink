@@ -7,6 +7,7 @@ export * from './branch-deletion.js';
 export const commitGraphPath = '/api/git/commits';
 export const commitGraphLimit = 500;
 export const worktreeStatusPath = '/api/git/status';
+export const worktreeModificationPath = '/api/git/modification';
 export const fileDiffPath = '/api/git/diff';
 export const gitIndexPath = '/api/git/index';
 export const gitIndexHunkPath = '/api/git/index-hunk';
@@ -129,6 +130,10 @@ export interface ChangesSnapshot {
 
 export interface WorktreeStatus extends ChangesSnapshot {
   headMessage?: string;
+}
+
+export interface WorktreeModificationStatus {
+  modified: boolean;
 }
 
 export interface FileDiffResponse {

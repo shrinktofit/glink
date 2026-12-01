@@ -80,6 +80,7 @@ async function openDeletion(options: {
   }
 
   const git = new GitService();
+  vi.spyOn(git, 'getWorktreeModification').mockResolvedValue({ modified: false });
   const readOverview = vi.spyOn(git, 'getRepositoryOverview')
     .mockImplementation((path) => Promise.resolve(overview(path)));
   const readStatus = vi.spyOn(git, 'getWorktreeStatus').mockResolvedValue({

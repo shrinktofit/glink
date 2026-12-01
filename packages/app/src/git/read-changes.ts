@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { GitDiffType, type ChangesSnapshot, type GitFileChange } from '@glink/protocol/git';
+import {
+  GitDiffType,
+  type ChangesSnapshot,
+  type GitFileChange,
+  type WorktreeModificationStatus,
+} from '@glink/protocol/git';
 import { gitIndexPath } from './index-queue.ts';
 import { runGit } from './run-git.ts';
 
@@ -12,6 +17,20 @@ export interface StatusEntry {
   indexMode: string;
   worktreeMode: string;
   embedded: boolean;
+}
+
+export async function readWorktreeModification(
+  repoPath: string, signal?: AbortSignal,
+): Promise<WorktreeModificationStatus> {
+  const output = await runGit(repoPath, [
+    'status',
+    '--porcelain=v1',
+    '-z',
+    '--untracked-files=normal',
+    '--ignore-submodules=none',
+    '--no-renames',
+  ], { signal });
+  return { modified: output.length > 0 };
 }
 
 export async function readStatusEntries(

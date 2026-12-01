@@ -12,6 +12,7 @@ import {
   gitIndexPathsPath,
   gitIndexAllPath,
   worktreeStatusPath,
+  worktreeModificationPath,
   repositoryOverviewPath,
   gitFetchPath,
   type RepositoryOverview,
@@ -25,6 +26,7 @@ import {
   type GitCommitDetail,
   type GitIndexAction,
   type WorktreeStatus,
+  type WorktreeModificationStatus,
   type ChangesSnapshot,
   gitCheckoutPlanPath,
   gitCheckoutDetachedPath,
@@ -154,6 +156,11 @@ export class GitService {
   getWorktreeStatus(repoPath: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ repoPath });
     return this._request<WorktreeStatus>(`${worktreeStatusPath}?${query}`, { signal });
+  }
+
+  getWorktreeModification(repoPath: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ repoPath });
+    return this._request<WorktreeModificationStatus>(`${worktreeModificationPath}?${query}`, { signal });
   }
 
   getFileDiff(repoPath: string, path: string, staged: boolean, signal?: AbortSignal) {

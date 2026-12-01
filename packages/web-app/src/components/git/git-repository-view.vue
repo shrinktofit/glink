@@ -27,6 +27,7 @@ import GitLocalChangesView from './git-local-changes-view.vue';
 import GitCheckoutDialog from './git-checkout-dialog.vue';
 import BranchDeleteDialog from './branch-delete-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
+import { useWorktreeModifications } from '../../git/use-worktree-modifications.ts';
 import { GitView } from './git-navigation.js';
 import { provideReviewScope } from '../../review/review-scope.js';
 import { ReviewComparison, ReviewScopeKind, type ReviewSource } from '../../review/review-types.js';
@@ -95,6 +96,19 @@ const changeCount = computed(() => new Set([
   ...status.value.staged.map((file) => file.path),
   ...status.value.unstaged.map((file) => file.path),
 ]).size);
+const worktreeModifications = useWorktreeModifications(
+  repo.gitService, () => overview.value?.worktrees ?? [],
+);
+const sidebarModifications = computed(() => {
+  const current = overview.value?.worktrees.find((worktree) => worktree.current);
+  if (!current || !statusReady.value) {
+    return worktreeModifications.value;
+  }
+  return {
+    ...worktreeModifications.value,
+    [current.path]: { modified: changeCount.value > 0 },
+  };
+});
 const references = computed(() => overview.value
   ? [
     ...overview.value.branches.map((entry) => ({ ...entry, ref: `refs/heads/${entry.name}` })),
@@ -463,6 +477,7 @@ onBeforeUnmount(() => {
         :overview="overview"
         :repo-path="repo.repoPath"
         :change-count="changeCount"
+        :modifications="sidebarModifications"
         :busy="busy || loading"
         :fetching="fetching"
         :error="overviewError"
