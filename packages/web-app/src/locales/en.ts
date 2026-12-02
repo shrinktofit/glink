@@ -29,6 +29,17 @@ export default {
     language: 'Language',
     pageNotFound: 'Page not found',
   },
+  quickNavigation: {
+    repositories: 'Recent repositories',
+    workspaces: 'Workspaces',
+    manageWorkspaces: 'Manage workspaces…',
+    openRepository: 'Open another repository…',
+    noWorkspaces: 'No workspaces',
+    current: 'Current',
+    search: 'Search name or path',
+    noMatches: 'No matches',
+    select: 'Select',
+  },
   starter: {
     openWorktreePrompt: 'Open worktree…',
     recent: 'Recent',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RecentEntryKind } from '../ui-state/recent-entries-store.js';
+import { RecentEntryKind } from '../ui-state/recent-entries-store.ts';
 
 defineProps<{ kind: RecentEntryKind }>();
 </script>

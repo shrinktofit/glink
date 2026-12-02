@@ -11,6 +11,7 @@ import ReviewPanel from './components/review/review-panel.vue';
 import ReviewCommentDialog from './components/review/review-comment-dialog.vue';
 import { useReviewStore } from './review/review-store.js';
 import { useLocalePreference } from './i18n.ts';
+import QuickNavigation from './components/quick-navigation.vue';
 
 const { t } = useI18n();
 useLocalePreference();
@@ -46,6 +47,7 @@ const review = useReviewStore();
         </div>
       </div>
       <review-comment-dialog v-if="review.activeScope && review.current?.composer" />
+      <quick-navigation />
       <worktree-delete-dialog
         v-if="app.deleteWorktreePath.value"
         :key="app.deleteWorktreePath.value"

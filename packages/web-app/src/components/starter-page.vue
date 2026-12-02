@@ -1,60 +1,27 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
-import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router';
+import { inject, onMounted, onUnmounted, ref } from 'vue';
+import { RouterLink } from 'vue-router';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
 import { appKey } from '../app-context.js';
 import { RouteName } from '../router.js';
 import {
   RecentEntryKind,
-  recentEntryKey,
-  useRecentEntriesStore,
   type RecentEntry,
 } from '../ui-state/recent-entries-store.js';
-import StarterEntryIcon from './starter-entry-icon.vue';
+import { useRecentNavigation } from '../ui-state/use-recent-navigation.ts';
+import NavigationEntryIcon from './navigation-entry-icon.vue';
+import WorktreeOpenDialog from './git/worktree-open-dialog.vue';
 
 const { t } = useI18n();
 
-interface RecentRow {
-  key: string;
-  entry: RecentEntry;
-  name: string;
-  detail: string;
-  to: RouteLocationRaw;
-}
-
 const app = inject(appKey)!;
-const router = useRouter();
-const recents = useRecentEntriesStore();
-const openDialog = useTemplateRef<HTMLDialogElement>('open-dialog');
-const worktreePath = ref('');
-const openError = ref('');
+const { recents, rows } = useRecentNavigation();
+const openDialog = ref(false);
 const catalogError = ref('');
 const menu = ref<{ key: string; position?: [number, number] }>();
 const controller = new AbortController();
-const rows = computed(() => recents.entries.flatMap((entry): RecentRow[] => {
-  const key = recentEntryKey(entry);
-  if (entry.kind === RecentEntryKind.workspace) {
-    const workspace = app.catalog.value?.workspaces.find((workspace) => workspace.id === entry.id);
-    return workspace
-      ? [{
-        key,
-        entry,
-        name: workspace.name,
-        detail: t('workspace.projectCount', workspace.projectCount),
-        to: { name: RouteName.workspace, params: { name: workspace.name } },
-      }]
-      : [];
-  }
-  return [{
-    key,
-    entry,
-    name: entry.path.split('/').filter(Boolean).at(-1) ?? entry.path,
-    detail: entry.path,
-    to: { name: RouteName.worktree, params: { worktreePath: entry.path } },
-  }];
-}));
 
 onMounted(async () => {
   try {
@@ -66,16 +33,6 @@ onMounted(async () => {
   }
 });
 onUnmounted(() => controller.abort());
-
-function openWorktree() {
-  const path = worktreePath.value.trim().replaceAll('\\', '/');
-  if (!path.startsWith('/') && !/^[a-z]:\//i.test(path)) {
-    openError.value = t('starter.requireAbsolutePath');
-    return;
-  }
-  openDialog.value!.close();
-  void router.push({ name: RouteName.worktree, params: { worktreePath: path } });
-}
 
 function setMenuOpen(key: string, open: boolean) {
   if (open) {
@@ -102,7 +59,7 @@ function removeRecent(entry: RecentEntry) {
         class="entry"
         :to="{ name: RouteName.workspaceStarter }"
       >
-        <starter-entry-icon :kind="RecentEntryKind.workspace" />
+        <navigation-entry-icon :kind="RecentEntryKind.workspace" />
         <span>{{ t('app.workspaces') }}</span>
         <svg
           class="chevron"
@@ -114,9 +71,9 @@ function removeRecent(entry: RecentEntry) {
       </router-link>
       <button
         class="entry"
-        @click="openError = ''; openDialog!.showModal()"
+        @click="openDialog = true"
       >
-        <starter-entry-icon :kind="RecentEntryKind.worktree" />
+        <navigation-entry-icon :kind="RecentEntryKind.worktree" />
         <span>{{ t('starter.openWorktreePrompt') }}</span>
         <svg
           class="chevron"
@@ -157,7 +114,7 @@ function removeRecent(entry: RecentEntry) {
             :to="row.to"
             :title="row.detail"
           >
-            <starter-entry-icon :kind="row.entry.kind" />
+            <navigation-entry-icon :kind="row.entry.kind" />
             <span class="item-text">
               <span class="item-name">{{ row.name }}</span>
               <span class="item-detail muted">{{ row.detail }}</span>
@@ -227,44 +184,7 @@ function removeRecent(entry: RecentEntry) {
         {{ t('starter.noRecents') }}
       </p>
     </section>
-    <dialog ref="open-dialog">
-      <form @submit.prevent="openWorktree">
-        <h2>{{ t('git.openWorktree') }}</h2>
-        <label class="ws-field">{{ t('git.worktreeDirectory') }}
-          <input
-            v-model="worktreePath"
-            required
-            autofocus
-            autocomplete="off"
-            :spellcheck="false"
-            :placeholder="t('starter.absolutePath')"
-            @input="openError = ''"
-          >
-        </label>
-        <p
-          v-if="openError"
-          class="ws-error"
-          role="alert"
-        >
-          {{ openError }}
-        </p>
-        <div class="ws-actions">
-          <button
-            type="button"
-            class="ws-button"
-            @click="openDialog!.close()"
-          >
-            {{ t('common.cancel') }}
-          </button>
-          <button
-            class="ws-button primary"
-            :disabled="!worktreePath.trim()"
-          >
-            {{ t('common.open') }}
-          </button>
-        </div>
-      </form>
-    </dialog>
+    <worktree-open-dialog v-model="openDialog" />
   </main>
 </template>
 

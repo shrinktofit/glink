@@ -30,6 +30,17 @@ export default {
     language: '语言',
     pageNotFound: '页面不存在',
   },
+  quickNavigation: {
+    repositories: '最近仓库',
+    workspaces: '工作区',
+    manageWorkspaces: '管理工作区…',
+    openRepository: '打开其他仓库…',
+    noWorkspaces: '暂无工作区',
+    current: '当前',
+    search: '搜索名称或路径',
+    noMatches: '无匹配结果',
+    select: '选择',
+  },
   starter: {
     openWorktreePrompt: '打开工作树…',
     recent: '最近打开',
