@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { computed, defineAsyncComponent, inject, watch } from 'vue';
-import { GitIndexAction, type FileDiffResponse, type GitLineRange } from '@glink/protocol/git';
+import {
+  GitIndexAction,
+  type ChangesSnapshot,
+  type FileDiffResponse,
+  type GitLineRange,
+} from '@glink/protocol/git';
+import type { GitRepoService } from '../../git/git-repo-service.ts';
 import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.ts';
 import { diffSelectionMatches, type DiffSelection } from '../../diff/diff-selection.js';
 import { reviewScopeKeySymbol } from '../../review/review-scope.js';
@@ -18,12 +24,15 @@ const props = defineProps<{
   indexPath?: string;
   indexAction?: GitIndexAction;
   indexDisabled?: boolean;
+  repo?: GitRepoService;
 }>();
 const emit = defineEmits<{
   close: [];
   changeIndex: [target: GitIndexTarget, action: GitIndexAction];
+  conflictChanged: [snapshot: ChangesSnapshot];
 }>();
 const DiffView = defineAsyncComponent(() => import('../diff-view.vue'));
+const GitConflictEditor = defineAsyncComponent(() => import('./git-conflict-editor.vue'));
 const scope = inject(reviewScopeKeySymbol, undefined);
 const review = scope ? useReviewStore() : undefined;
 const comments = computed(() => review?.current?.comments.filter((comment) =>
@@ -128,8 +137,17 @@ function changeSelection(ranges: GitLineRange[]) {
     >
       {{ t('git.quoteChanged') }}
     </p>
+    <git-conflict-editor
+      v-if="diff?.conflict && repo && path"
+      :key="`${repo.repoPath}/${indexPath ?? path}`"
+      :repo="repo"
+      :path="indexPath ?? path"
+      :conflict="diff.conflict"
+      :disabled="indexDisabled"
+      @changed="emit('conflictChanged', $event)"
+    />
     <diff-view
-      v-if="diff && path"
+      v-else-if="diff && path"
       :original="diff.original"
       :modified="diff.modified"
       :commentable="!!scope && !!reviewSource"

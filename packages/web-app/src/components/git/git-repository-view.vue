@@ -35,6 +35,8 @@ import BranchCreateDialog from './branch-create-dialog.vue';
 import CommitReplayDialog from './commit-replay-dialog.vue';
 import CommitResetDialog from './commit-reset-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
+import GitOperationBar from './git-operation-bar.vue';
+import { provideMergeDraftGuard } from '../../git/merge-draft-guard.ts';
 import { useWorktreeModifications } from '../../git/use-worktree-modifications.ts';
 import { GitView } from './git-navigation.js';
 import { provideReviewScope } from '../../review/review-scope.js';
@@ -54,6 +56,7 @@ const emit = defineEmits<{
 }>();
 const repo = props.repo;
 provide(gitRepoServiceKey, repo);
+const mergeDraft = provideMergeDraftGuard();
 
 const view = ref(GitView.history);
 const sidebarWidth = ref(0.15);
@@ -138,6 +141,9 @@ const reviewScope = computed(() => ({
   name: repo.repoPath.replaceAll('\\', '/').split('/').at(-1)!,
 }));
 provideReviewScope(reviewScope, ({ source }) => {
+  if (!mergeDraft.confirmDiscard()) {
+    return;
+  }
   if (source.comparison === ReviewComparison.commit) {
     selectCommit(source.commit!, source.baseCommit);
   } else {
@@ -164,7 +170,7 @@ function applyStatus(state: WorktreeStatus) {
   const selected = selectedFile.value;
   if (selected) {
     const files = selected.staged ? state.staged : state.unstaged;
-    if (!files.some((file) => file.path === selected.file.path)) {
+    if (!mergeDraft.dirty.value && !files.some((file) => file.path === selected.file.path)) {
       selectedFile.value = undefined;
     }
   }
@@ -364,6 +370,9 @@ async function commit(input: GitCommitInput) {
 }
 
 watch([selectedFile, refreshKey, busy], async ([selected], [previous]) => {
+  if (mergeDraft.dirty.value) {
+    return;
+  }
   diffLoading.value = !!selected && !busy.value;
   if (selected?.file.path !== previous?.file.path || selected?.staged !== previous?.staged) {
     diff.value = undefined;
@@ -394,7 +403,38 @@ function selectFile(file: GitFileChange, staged: boolean) {
   if (selectedFile.value?.file.path === file.path && selectedFile.value.staged === staged) {
     return;
   }
+  if (!mergeDraft.confirmDiscard()) {
+    return;
+  }
   selectedFile.value = { file, staged };
+}
+
+function closeFile() {
+  if (mergeDraft.confirmDiscard()) {
+    selectedFile.value = undefined;
+  }
+}
+
+function openConflict() {
+  const file = status.value.unstaged.find((file) => file.conflict);
+  if (file) {
+    view.value = GitView.localChanges;
+    selectFile(file, false);
+    unstagedSelection.state.replace(fileTreeSelectionKey('', file.path));
+  }
+}
+
+async function operationChanged(state: WorktreeStatus) {
+  amend.value = false;
+  applyStatus(state);
+  overviewDirty = true;
+  historyRefreshKey.value++;
+  await refreshMetadata();
+}
+
+function amendRebaseCommit() {
+  view.value = GitView.localChanges;
+  amend.value = true;
 }
 
 function selectCommit(sha: string, baseCommit?: string) {
@@ -607,47 +647,63 @@ onBeforeUnmount(() => {
       />
     </template>
     <template #second>
-      <git-history-view
-        v-show="view === GitView.history"
-        v-model="selectedCommits"
-        :refresh-key="historyRefreshKey"
-        :references="references"
-        :worktrees="overview?.worktrees ?? []"
-        :checkout-disabled="busy || loading || !statusReady"
-        :head="status.head"
-        :branch="status.branch"
-        @checkout="beginCheckout"
-        @open-worktree="emit('openRepository', $event)"
-        @delete-branch="beginBranchDeletion"
-        @push-branch="beginBranchPush"
-        @checkout-branch="beginBranchCheckout"
-        @create-branch="beginBranchCreation"
-        @replay="beginReplay"
-        @reset="beginReset"
-      />
-      <git-local-changes-view
-        v-show="view === GitView.localChanges"
-        v-model:summary="summary"
-        v-model:description="description"
-        v-model:amend="amend"
-        :status="status"
-        :status-ready="statusReady"
-        :selected="selectedFile"
-        :unstaged-selection="unstagedSelection"
-        :staged-selection="stagedSelection"
-        :pending-paths="pendingIndexPaths"
-        :diff="diff"
-        :diff-loading="diffLoading"
-        :review-source="reviewSource"
-        :diff-error="diffError"
-        :error="error"
-        :busy="busy"
-        :loading="loading"
-        @select="selectFile"
-        @close="selectedFile = undefined"
-        @change-index="changeIndex"
-        @commit="commit"
-      />
+      <div class="repository-content">
+        <git-operation-bar
+          v-if="status.operation"
+          :repo="repo"
+          :operation="status.operation"
+          :conflicts="status.unstaged.filter((file) => file.conflict).length"
+          :can-amend="!status.amendBlockedReason"
+          :disabled="busy || loading"
+          @busy="busy = $event"
+          @changed="operationChanged"
+          @resolve="openConflict"
+          @amend="amendRebaseCommit"
+        />
+        <git-history-view
+          v-show="view === GitView.history"
+          v-model="selectedCommits"
+          :refresh-key="historyRefreshKey"
+          :references="references"
+          :worktrees="overview?.worktrees ?? []"
+          :checkout-disabled="busy || loading || !statusReady"
+          :head="status.head"
+          :branch="status.branch"
+          @checkout="beginCheckout"
+          @open-worktree="emit('openRepository', $event)"
+          @delete-branch="beginBranchDeletion"
+          @push-branch="beginBranchPush"
+          @checkout-branch="beginBranchCheckout"
+          @create-branch="beginBranchCreation"
+          @replay="beginReplay"
+          @reset="beginReset"
+        />
+        <git-local-changes-view
+          v-show="view === GitView.localChanges"
+          v-model:summary="summary"
+          v-model:description="description"
+          v-model:amend="amend"
+          :repo="repo"
+          :status="status"
+          :status-ready="statusReady"
+          :selected="selectedFile"
+          :unstaged-selection="unstagedSelection"
+          :staged-selection="stagedSelection"
+          :pending-paths="pendingIndexPaths"
+          :diff="diff"
+          :diff-loading="diffLoading"
+          :review-source="reviewSource"
+          :diff-error="diffError"
+          :error="error"
+          :busy="busy"
+          :loading="loading"
+          @select="selectFile"
+          @close="closeFile"
+          @change-index="changeIndex"
+          @commit="commit"
+          @conflict-changed="refresh"
+        />
+      </div>
     </template>
   </split-pane>
   <branch-delete-dialog
@@ -702,5 +758,9 @@ onBeforeUnmount(() => {
   min-height: 30em;
   color: var(--text);
   background: var(--surface);
+  }
+.repository-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.repository-content > .local-changes, .repository-content > :deep(.history-view) { flex: 1;
+  min-height: 0;
   }
 </style>

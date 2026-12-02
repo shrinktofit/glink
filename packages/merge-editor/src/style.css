@@ -1,0 +1,7 @@
+.glink-merge-host { height: 100%; min-height: 0; color: var(--text); font-size: .8125rem; }
+.glink-merge-host > .merge-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.glink-merge-host .merge-inputs { display: flex; height: 55%; min-height: 80px; }
+.glink-merge-host .merge-slot { position: relative; flex: 1; min-height: 0; min-width: 0; }
+.glink-merge-host .merge-slot + .merge-slot { border-left: 1px solid var(--divider); }
+.glink-merge-host .merge-result { border-top: 1px solid var(--divider); }
+.glink-merge-host .code-view { position: absolute; }

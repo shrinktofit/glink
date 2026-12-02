@@ -83,6 +83,9 @@ function projectTitle(project: WorkspaceProject) {
     project.worktreePath,
     `${clean} · ${project.settled ? t('workspace.settled') : t('workspace.unsettled')}`,
   ];
+  if (value?.operation) {
+    lines.push(t(`gitOperation.kinds.${value.operation.kind}`));
+  }
   if (!project.enabled) {
     lines.push(t('workspace.disabled'));
   }
@@ -236,6 +239,18 @@ defineExpose({ edit, menu });
             :state="state(project.id)"
           />
           <span class="name">{{ project.name }}</span>
+          <span
+            v-if="status(project.id)?.operation"
+            class="operation-state"
+            :title="t(`gitOperation.kinds.${status(project.id)!.operation!.kind}`)"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+            >
+              <path d="M4 13V5a3 3 0 0 1 3-3h5m-3 3 3-3-3-3M1 10l3 3 3-3" />
+            </svg>
+          </span>
           <span
             class="settlement"
             :class="{ settled: project.settled }"
@@ -507,6 +522,9 @@ strong {
 .settlement {
   color: var(--ws-muted);
 }
+.operation-state { display: flex; color: #aa7a12; }
+.operation-state svg { width: 14px; height: 14px; fill: none; stroke: currentColor;
+  stroke-width: 1.2; }
 .settled {
   color: var(--ws-green);
 }

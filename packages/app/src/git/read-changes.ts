@@ -3,12 +3,16 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   GitDiffType,
+  GitConflictCode,
+  GitOperationKind,
+  GitOperationPause,
   type ChangesSnapshot,
   type GitFileChange,
   type WorktreeModificationStatus,
 } from '@glink/protocol/git';
 import { gitIndexPath } from './index-queue.ts';
 import { runGit } from './run-git.ts';
+import { readGitOperation } from './read-operation.ts';
 
 export interface StatusEntry {
   staged?: GitFileChange;
@@ -110,6 +114,12 @@ export async function readStatusEntries(
         unstaged: {
           path,
           type: GitDiffType.unmerged,
+          conflict: {
+            code: xy as GitConflictCode,
+            base: fields[3] === '000000' ? undefined : { mode: fields[3], oid: fields[7] },
+            current: fields[4] === '000000' ? undefined : { mode: fields[4], oid: fields[8] },
+            incoming: fields[5] === '000000' ? undefined : { mode: fields[5], oid: fields[9] },
+          },
           ...(sub.startsWith('S') && (sub[2] === 'M' || sub[3] === 'U')
             ? { stageBlockedReason: dirtySubmoduleReason(path) }
             : {}),
@@ -188,7 +198,13 @@ export async function readChangesSnapshot(
     indexFingerprint = 'missing';
   }
   const staged = status.entries.flatMap((entry) => entry.staged ? [entry.staged] : []);
-  const commitBlockedReason = staged.find((file) => file.stageBlockedReason)?.stageBlockedReason;
+  const operation = await readGitOperation(repoPath, status, indexFingerprint, options.signal);
+  const pointerBlockedReason = staged.find((file) => file.stageBlockedReason)?.stageBlockedReason;
+  const conflictBlockedReason = status.entries.some((entry) => entry.unstaged?.conflict)
+    ? '工作树存在未解决的冲突，请先完成冲突处理。'
+    : undefined;
+  const commitBlockedReason = pointerBlockedReason ?? conflictBlockedReason
+    ?? (operation ? '当前有进行中的 Git 操作，请通过操作栏继续。' : undefined);
   // Blocking applies to pointer changes in this index, not pointers already recorded in HEAD.
   for (const file of staged) {
     delete file.stageBlockedReason;
@@ -199,7 +215,11 @@ export async function readChangesSnapshot(
     staged,
     unstaged: status.entries.flatMap((entry) => entry.unstaged ? [entry.unstaged] : []),
     commitBlockedReason,
-    amendBlockedReason: commitBlockedReason,
+    amendBlockedReason: operation?.kind === GitOperationKind.rebase
+      && operation.pause === GitOperationPause.edit
+      ? pointerBlockedReason ?? conflictBlockedReason
+      : commitBlockedReason,
+    operation,
     indexFingerprint,
     ...(options.submodules
       ? { submodulePaths: await readSubmodulePaths(repoPath, options.signal) }

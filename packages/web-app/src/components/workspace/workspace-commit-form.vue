@@ -135,7 +135,7 @@ function clear() {
   submitted.value = false;
 }
 
-defineExpose({ clear });
+defineExpose({ clear, chooseMode });
 </script>
 
 <template>

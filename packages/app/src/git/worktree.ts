@@ -1,5 +1,6 @@
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
+import { HTTPException } from 'hono/http-exception';
 import {
   GitDiffType,
   GitIndexAction,
@@ -20,6 +21,7 @@ import { withGitReferences } from './reference-queue.ts';
 import { indexStageBlocker } from './index-stage-blocker.ts';
 import { formatIndexSelectionPatch, readIndexPatch } from './index-hunks.ts';
 import { GitDiffChangedError } from './git-diff-changed-error.ts';
+import { conflictMarkers, readConflictDiff } from './conflicts.ts';
 
 export async function readWorktreeStatus(
   repoPath: string, signal?: AbortSignal,
@@ -81,7 +83,8 @@ export async function readFileDiff(
     throw new Error('File is no longer in this change list. Refresh and try again.');
   }
   if (change.type === GitDiffType.unmerged) {
-    throw new Error('Resolve merge conflicts before comparing this file.');
+    const conflict = await readConflictDiff(repoPath, path, signal);
+    return { original: conflict.current, modified: conflict.result, conflict };
   }
   const patch = await readIndexPatch(repoPath, entry, staged, signal);
   let original = '';
@@ -203,6 +206,14 @@ export class GitIndexTransaction {
     if (action === GitIndexAction.stage && file.stageBlockedReason) {
       throw new GitSubmoduleDirtyError(file.stageBlockedReason);
     }
+    if (action === GitIndexAction.stage && file.conflict) {
+      const conflict = await readConflictDiff(this.repoPath, file.path);
+      if (!conflict.text || conflictMarkers.test(conflict.result)) {
+        throw new HTTPException(409, {
+          message: '请先在合并编辑器中解决冲突，再标记为已解决。',
+        });
+      }
+    }
     const blocker = action === GitIndexAction.stage && indexStageBlocker(file, stageBlockers);
     if (blocker) {
       throw blocker;
@@ -252,6 +263,9 @@ export class GitIndexTransaction {
     const state = await this.readChanges();
     const blocked = input.amend ? state.amendBlockedReason : state.commitBlockedReason;
     if (blocked) {
+      if (state.operation || state.unstaged.some((file) => file.conflict)) {
+        throw new HTTPException(409, { message: blocked });
+      }
       throw new GitSubmoduleDirtyError(blocked);
     }
     await runGit(this.repoPath, [
@@ -322,7 +336,8 @@ export class GitIndexTransaction {
       const file = action === GitIndexAction.stage ? entry.unstaged : entry.staged;
       if (!file || !includes(file)
         || (action === GitIndexAction.stage
-          && (file.stageBlockedReason || indexStageBlocker(file, stageBlockers)))) {
+          && (file.conflict || file.stageBlockedReason
+            || indexStageBlocker(file, stageBlockers)))) {
         return [];
       }
       return [{ entry, file }];

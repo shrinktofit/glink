@@ -1,0 +1,26 @@
+{
+  "name": "@glink/merge-editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./lib/index.js",
+    "./style.css": "./lib/style.css"
+  },
+  "files": [
+    "lib",
+    "!lib/**/*.map"
+  ],
+  "scripts": {
+    "build": "node scripts/prepare-upstream.ts && tsc -b && vite build"
+  },
+  "dependencies": {
+    "monaco-editor": "catalog:"
+  },
+  "devDependencies": {
+    "@shrinktofit/tsconfigs": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

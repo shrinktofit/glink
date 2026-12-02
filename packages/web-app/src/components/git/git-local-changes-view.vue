@@ -15,10 +15,12 @@ import GitFileDiff from './git-file-diff.vue';
 import type { GitIndexTarget } from '../../git/git-index-target.js';
 import type { FileTreeSelectionScope } from '../file-tree-selection.js';
 import type { ReviewSource } from '../../review/review-types.js';
+import type { GitRepoService } from '../../git/git-repo-service.ts';
 
 const { t } = useI18n();
 
 defineProps<{
+  repo: GitRepoService;
   status: WorktreeStatus;
   statusReady: boolean;
   selected?: { file: Pick<GitFileChange, 'path'>; staged: boolean };
@@ -41,6 +43,7 @@ const emit = defineEmits<{
   close: [];
   changeIndex: [target: GitIndexTarget, action: GitIndexAction];
   commit: [input: GitCommitInput];
+  conflictChanged: [];
 }>();
 const columns = ref(0.28);
 const lists = ref(0.55);
@@ -90,6 +93,7 @@ const lists = ref(0.55);
     <template #second>
       <div class="editor-and-commit">
         <git-file-diff
+          :repo="repo"
           :path="selected?.file.path"
           :diff="diff"
           :index-path="selected?.file.path"
@@ -99,6 +103,7 @@ const lists = ref(0.55);
           :error="diffError"
           @close="emit('close')"
           @change-index="(target, action) => emit('changeIndex', target, action)"
+          @conflict-changed="emit('conflictChanged')"
         />
         <p
           v-if="error"

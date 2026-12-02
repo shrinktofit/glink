@@ -61,12 +61,63 @@ import {
   type GitReplayResult,
   type GitResetInput,
   type GitResetPlan,
+  gitConflictPath,
+  gitOperationPath,
+  gitOperationMessagePath,
+  type GitConflictSaveInput,
+  type GitOperationInput,
+  type GitOperationEvent,
+  type GitOperationResult,
+  type GitOperationMessageInput,
 } from '@glink/protocol/git';
 import { GitCheckoutError } from './git-checkout-error.js';
 import { readJsonEvents } from '../read-json-events.js';
 import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
 
 export class GitService {
+  saveConflict(repoPath: string, input: GitConflictSaveInput) {
+    return this._request<ChangesSnapshot>(gitConflictPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
+  submitOperationMessage(input: GitOperationMessageInput) {
+    return this._request<void>(gitOperationMessagePath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  }
+
+  async runOperation(
+    repoPath: string, input: GitOperationInput,
+    onEvent: (event: GitOperationEvent) => void,
+    signal: AbortSignal,
+  ): Promise<GitOperationResult> {
+    const response = await fetch(gitOperationPath, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+    const interrupted = 'Git operation response interrupted. Refresh before retrying.';
+    let result: GitOperationResult | undefined;
+    for await (const event of readJsonEvents<GitOperationEvent>(response, interrupted)) {
+      onEvent(event);
+      if ('result' in event) {
+        result = event.result;
+      } else if ('error' in event) {
+        throw new Error(event.error);
+      }
+    }
+    if (!result) {
+      throw new Error(interrupted);
+    }
+    return result;
+  }
+
   checkoutBranch(repoPath: string, input: GitCheckoutBranchInput) {
     return this._request<GitCheckoutResult>(gitCheckoutBranchPath, {
       method: 'POST',

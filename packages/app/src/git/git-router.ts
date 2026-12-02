@@ -16,6 +16,10 @@ import {
   gitReplayInputSchema,
   gitResetInputSchema,
   type GitReplayEvent,
+  gitConflictSaveSchema,
+  gitOperationInputSchema,
+  gitOperationMessageSchema,
+  type GitOperationEvent,
 } from '@glink/protocol/git';
 import { pullRequestIdSchema } from '@glink/protocol/git-hosting';
 import type { GitHostingService } from './git-hosting-service.ts';
@@ -45,6 +49,9 @@ import {
   GitIndexTransaction,
 } from './worktree.ts';
 import { readJson, streamJson } from '../http-responses.ts';
+import { saveConflict } from './conflicts.ts';
+import { runGitOperation } from './operation.ts';
+import { submitGitEditorMessage } from './git-editor.ts';
 
 async function gitInput(c: Context): Promise<Record<string, unknown> & { repoPath: string }> {
   if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') {
@@ -255,6 +262,35 @@ export function createGitRouter(hosting: GitHostingService, tasks: RequestTasks)
       throw new HTTPException(400, { message: 'path and a valid index action are required.' });
     }
     return c.json(await changeIndex(body.repoPath, body.path, body.action));
+  });
+
+  router.post('/conflict', async (c) => {
+    const body = await gitInput(c);
+    const input = gitConflictSaveSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid conflict resolution request.' });
+    }
+    return c.json(await saveConflict(body.repoPath, input.data));
+  });
+
+  router.post('/operation', async (c) => {
+    const body = await gitInput(c);
+    const input = gitOperationInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid Git operation request.' });
+    }
+    return streamJson<GitOperationEvent>(c, tasks, async (send, signal) => {
+      send({ result: await runGitOperation(body.repoPath, input.data, send, signal) });
+    });
+  });
+
+  router.post('/operation-message', async (c) => {
+    const input = gitOperationMessageSchema.safeParse(await readJson<unknown>(c));
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid Git editor message.' });
+    }
+    submitGitEditorMessage(input.data);
+    return c.json({});
   });
 
   router.post('/index-hunk', async (c) => {

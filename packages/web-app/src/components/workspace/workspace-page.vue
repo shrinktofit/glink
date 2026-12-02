@@ -10,7 +10,15 @@ import {
   useTemplateRef,
   watch,
 } from 'vue';
-import { GitIndexAction, type FileDiffResponse, type GitFileChange } from '@glink/protocol/git';
+import {
+  GitIndexAction,
+  type FileDiffResponse,
+  type GitFileChange,
+  type WorktreeStatus,
+} from '@glink/protocol/git';
+import { GitRepoService } from '../../git/git-repo-service.ts';
+import GitOperationBar from '../git/git-operation-bar.vue';
+import { provideMergeDraftGuard } from '../../git/merge-draft-guard.ts';
 import type {
   WorkspaceCommit,
   WorkspaceCommitResult,
@@ -48,6 +56,7 @@ const { t } = useI18n();
 const workspace = defineModel<WorkspaceDocument>({ required: true });
 const app = inject(appKey)!;
 const service = app.workspaceService;
+const mergeDraft = provideMergeDraftGuard();
 enum WorkspaceTab {
   local = 'local',
   history = 'history',
@@ -67,6 +76,17 @@ const selectedProjectIds = ref(workspace.value.projects.slice(0, 1).map((project
 const projectSelectionAnchor = ref(selectedProjectIds.value[0]);
 const projectIds = computed(() => workspace.value.projects.map((project) => project.id));
 const selectedProjectSet = computed(() => new Set(selectedProjectIds.value));
+const operations = computed(() => statuses.value.flatMap((status) => {
+  const project = workspace.value.projects.find((project) => project.id === status.projectId);
+  return status.operation && project && selectedProjectSet.value.has(project.id)
+    ? [{
+      project,
+      status,
+      operation: status.operation,
+      repo: new GitRepoService(app.gitService, project.worktreePath),
+    }]
+    : [];
+}));
 const grouped = computed(() => selectedProjectIds.value.length > 1);
 const scopeName = computed(() => {
   if (!selectedProjectIds.value.length) {
@@ -111,6 +131,11 @@ watch([
   () => stagedSelection.state.current,
 ], () => fileSelectionVersion++, { flush: 'sync' });
 const diff = ref<FileDiffResponse>();
+const diffRepo = computed(() => {
+  const project = workspace.value.projects.find((project) =>
+    project.id === selection.value?.projectId);
+  return project ? new GitRepoService(app.gitService, project.worktreePath) : undefined;
+});
 const diffLoading = ref(false);
 const diffTitle = computed(() => {
   const project = workspace.value.projects.find((item) => item.id === selection.value?.projectId);
@@ -145,6 +170,9 @@ provideReviewScope(computed(() => ({
   id: workspace.value.id,
   name: workspace.value.name,
 })), ({ source }) => {
+  if (!mergeDraft.confirmDiscard()) {
+    return;
+  }
   const project = workspace.value.projects.find((item) => item.id === source.projectId);
   if (!project) {
     error.value = t('workspace.missingCommentProject');
@@ -231,6 +259,9 @@ function selectProject(
   event: MouseEvent,
   order: readonly string[] = projectIds.value,
 ) {
+  if (!mergeDraft.confirmDiscard()) {
+    return;
+  }
   const ids = projectIds.value;
   let next = new Set(selectedProjectIds.value);
   const additive = event.ctrlKey || event.metaKey;
@@ -326,7 +357,7 @@ function applyStatuses(updates: WorkspaceProjectStatus[], metadataFresh = true) 
   const selected = selection.value;
   const current = updates.find((status) => status.projectId === selected?.projectId);
   if (selected && current) {
-    if (!(selected.staged ? current.staged : current.unstaged)
+    if (!mergeDraft.dirty.value && !(selected.staged ? current.staged : current.unstaged)
       .some((file) => file.path === selected.path)) {
       selection.value = undefined;
     }
@@ -451,6 +482,9 @@ const diffPending = computed(() => busy.value && (!pendingIndex.value.length
   || pendingIndex.value.some((entry) => entry.projectId === selection.value?.projectId)));
 
 watch([selection, refreshKey, diffPending], async ([selected], [previous]) => {
+  if (mergeDraft.dirty.value) {
+    return;
+  }
   diffLoading.value = !!selected && !diffPending.value;
   if (
     selected?.projectId !== previous?.projectId
@@ -497,7 +531,37 @@ function selectFile(projectId: string, file: GitFileChange, staged: boolean) {
     && selection.value.staged === staged) {
     return;
   }
+  if (!mergeDraft.confirmDiscard()) {
+    return;
+  }
   selection.value = { projectId, path: file.path, staged };
+}
+
+function closeFile() {
+  if (mergeDraft.confirmDiscard()) {
+    selection.value = undefined;
+  }
+}
+
+function openConflict(projectId: string) {
+  const status = statuses.value.find((status) => status.projectId === projectId);
+  const file = status?.unstaged.find((file) => file.conflict);
+  if (file) {
+    tab.value = WorkspaceTab.local;
+    selectFile(projectId, file, false);
+    unstagedSelection.state.replace(fileTreeSelectionKey(projectId, file.path));
+  }
+}
+
+async function operationChanged(projectId: string, state: WorktreeStatus) {
+  const previous = statuses.value.find((status) => status.projectId === projectId)!;
+  applyStatuses([{ ...previous, ...state, projectId }]);
+  await refresh();
+}
+
+function amendRebaseCommit() {
+  tab.value = WorkspaceTab.local;
+  commitForm.value!.chooseMode(true);
 }
 
 function orderedChanges(staged: boolean) {
@@ -747,6 +811,20 @@ onUnmounted(() => {
           {{ refreshing || historyLoading ? '…' : '↻' }}
         </button>
       </header>
+      <git-operation-bar
+        v-for="entry in operations"
+        :key="entry.project.id"
+        :repo="entry.repo"
+        :operation="entry.operation"
+        :name="grouped ? entry.project.name : undefined"
+        :conflicts="entry.status.unstaged.filter((file) => file.conflict).length"
+        :can-amend="!grouped && !entry.status.amendBlockedReason"
+        :disabled="busy || loading"
+        @busy="busy = $event"
+        @changed="operationChanged(entry.project.id, $event)"
+        @resolve="openConflict(entry.project.id)"
+        @amend="amendRebaseCommit"
+      />
       <p
         v-if="error"
         class="ws-error"
@@ -826,6 +904,7 @@ onUnmounted(() => {
             <div class="diff-area ws-shared">
               <git-file-diff
                 v-if="selection"
+                :repo="diffRepo"
                 :path="diffTitle"
                 :diff="diff"
                 :index-path="selection.path"
@@ -833,8 +912,9 @@ onUnmounted(() => {
                 :index-disabled="busy || loading || diffLoading"
                 :review-source="reviewSource"
                 :error="diffError"
-                @close="selection = undefined"
+                @close="closeFile"
                 @change-index="changeDiffIndex"
+                @conflict-changed="refresh"
               />
               <div
                 v-else

@@ -1,0 +1,11 @@
+{
+  "extends": "@shrinktofit/tsconfigs/presets/production",
+  "compilerOptions": {
+    "lib": [
+      "ESNext",
+      "DOM"
+    ],
+    "emitDeclarationOnly": true,
+    "skipLibCheck": true
+  }
+}

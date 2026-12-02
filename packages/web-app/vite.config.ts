@@ -1,10 +1,25 @@
 import { ServerResponse } from 'node:http';
+import { copyFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import vuetify, { transformAssetUrls } from 'vite-plugin-vuetify';
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'merge-editor-license',
+      apply: 'build',
+      async closeBundle() {
+        const license = new URL(
+          './LICENSE.vscode.txt', import.meta.resolve('@glink/merge-editor'),
+        );
+        await copyFile(
+          fileURLToPath(license),
+          fileURLToPath(new URL('dist/LICENSE.vscode.txt', import.meta.url)),
+        );
+      },
+    },
     vue({
       template: {
         transformAssetUrls,

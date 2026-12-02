@@ -9,8 +9,8 @@ export const useChangeListFilterStore = defineStore('change-list-filter', () => 
     listenToStorageChanges: false,
   });
 
-  function includesChange(file: Pick<GitFileChange, 'path'>, staged: boolean) {
-    return staged || !hideTests.value || !isTestRelatedFile(file.path);
+  function includesChange(file: Pick<GitFileChange, 'path' | 'conflict'>, staged: boolean) {
+    return !!file.conflict || staged || !hideTests.value || !isTestRelatedFile(file.path);
   }
 
   return { hideTests, includesChange };

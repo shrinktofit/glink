@@ -17,7 +17,10 @@ export default defineConfig({
   build: {
     target: 'node22',
     lib: {
-      entry: { main: 'src/main.ts' },
+      entry: {
+        'main': 'src/main.ts',
+        'operation-editor': 'src/git/operation-editor.ts',
+      },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,
     },

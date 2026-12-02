@@ -4,6 +4,7 @@ import { computed, inject, provide } from 'vue';
 import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import DiffTree from '../diff-tree.vue';
 import GitTestFilesToggle from './git-test-files-toggle.vue';
+import GitConflictList from './git-conflict-list.vue';
 import { isTestRelatedFile } from '../../git/is-test-related-file.ts';
 import { useChangeListFilterStore } from '../../ui-state/change-list-filter-store.ts';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
@@ -31,7 +32,10 @@ const action = computed(() => props.staged ? GitIndexAction.unstage : GitIndexAc
 const repo = inject(gitRepoServiceKey)!;
 provide(fileTreeSelectionScopeKey, props.selection);
 const filters = useChangeListFilterStore();
-const testFiles = computed(() => props.items.filter((file) => isTestRelatedFile(file.path)));
+const conflicts = computed(() => props.items.filter((file) => file.conflict));
+const ordinaryFiles = computed(() => props.items.filter((file) => !file.conflict));
+const testFiles = computed(() =>
+  ordinaryFiles.value.filter((file) => isTestRelatedFile(file.path)));
 const testFileCount = computed(() => testFiles.value.length);
 const stageableTestFiles = computed(() =>
   testFiles.value.filter((file) => !file.stageBlockedReason));
@@ -77,8 +81,13 @@ function stageTests() {
       />
     </header>
     <div class="tree-scroll">
+      <git-conflict-list
+        :items="conflicts"
+        :selected-path="selectedPath"
+        @select="emit('select', $event)"
+      />
       <diff-tree
-        :items="items"
+        :items="ordinaryFiles"
         :item-filter="itemFilter"
         :repo-path="repo.repoPath"
         :state-key="gitChangesTreeStateKey(repo.repoPath, staged)"
@@ -111,7 +120,7 @@ function stageTests() {
         </template>
       </diff-tree>
       <p
-        v-if="itemFilter && items.length && testFileCount === items.length"
+        v-if="itemFilter && ordinaryFiles.length && testFileCount === ordinaryFiles.length"
         class="empty-filter"
         role="status"
       >

@@ -5,6 +5,7 @@ import { GitIndexAction, type GitFileChange } from '@glink/protocol/git';
 import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
 import DiffTree from '../diff-tree.vue';
 import GitTestFilesToggle from '../git/git-test-files-toggle.vue';
+import GitConflictList from '../git/git-conflict-list.vue';
 import { isTestRelatedFile } from '../../git/is-test-related-file.ts';
 import { useChangeListFilterStore } from '../../ui-state/change-list-filter-store.ts';
 import TreeDisclosure from '../tree-disclosure.vue';
@@ -43,18 +44,19 @@ provide(fileTreeSelectionScopeKey, props.selection);
 const changeGroups = computed(() => groups.value.map((group) => ({
   id: group.project.id,
   repoPath: group.project.worktreePath,
-  files: group.files,
+  files: group.files.filter((file) => !file.conflict),
 })));
 const count = computed(() => groups.value.reduce((sum, group) => sum + group.files.length, 0));
 const filters = useChangeListFilterStore();
 const testFileCount = computed(() => groups.value.reduce((sum, group) => sum
-  + group.files.filter((file) => isTestRelatedFile(file.path)).length, 0));
+  + group.files.filter((file) => !file.conflict && isTestRelatedFile(file.path)).length, 0));
 const testTargets = computed(() => groups.value.filter((group) => !group.error)
   .map((group) => ({
     projectId: group.project.id,
     scope: GitIndexScope.paths as const,
     paths: group.files.filter((file) =>
-      isTestRelatedFile(file.path) && !file.stageBlockedReason).map((file) => file.path),
+      !file.conflict && isTestRelatedFile(file.path) && !file.stageBlockedReason)
+      .map((file) => file.path),
   }))
   .filter((target) => target.paths.length > 0));
 const stageableTestCount = computed(() => testTargets.value.reduce((sum, target) =>
@@ -85,7 +87,8 @@ const contextGroup = computed(() =>
 );
 const canChangeAll = computed(() =>
   !props.busy && !props.loading && !contextGroup.value?.error
-  && !!contextGroup.value?.files.some((file) => props.staged || !file.stageBlockedReason),
+  && !!contextGroup.value?.files.some((file) =>
+    props.staged || (!file.conflict && !file.stageBlockedReason)),
 );
 watch([
   () => props.busy,
@@ -209,8 +212,14 @@ function pendingPaths(projectId: string) {
           >
             {{ group.error }}
           </p>
+          <git-conflict-list
+            :items="group.files.filter((file) => file.conflict)"
+            :selected-path="selected?.projectId === group.project.id && !selected.staged
+              ? selected.path : undefined"
+            @select="emit('select', group.project.id, $event)"
+          />
           <diff-tree
-            :items="group.files"
+            :items="group.files.filter((file) => !file.conflict)"
             :item-filter="itemFilter"
             :repo-path="group.project.worktreePath"
             :change-groups="changeGroups"

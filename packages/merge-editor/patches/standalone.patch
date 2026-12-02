@@ -1,0 +1,316 @@
+diff --git a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/codeEditorView.ts b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/codeEditorView.ts
+index eb4a795..fab90a0 100644
+--- a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/codeEditorView.ts
++++ b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/codeEditorView.ts
+@@ -19,7 +19,8 @@ import { MenuWorkbenchToolBar } from '../../../../../../platform/actions/browser
+ import { MenuId } from '../../../../../../platform/actions/common/actions.js';
+ import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
+ import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+-import { DEFAULT_EDITOR_MAX_DIMENSIONS, DEFAULT_EDITOR_MIN_DIMENSIONS } from '../../../../../browser/parts/editor/editor.js';
++const DEFAULT_EDITOR_MIN_DIMENSIONS = { width: 100, height: 50 };
++const DEFAULT_EDITOR_MAX_DIMENSIONS = { width: Infinity, height: Infinity };
+ import { setStyle } from '../../utils.js';
+ import { observableConfigValue } from '../../../../../../platform/observable/common/platformObservableUtils.js';
+ import { MergeEditorViewModel } from '../viewModel.js';
+@@ -149,18 +150,3 @@ export function createSelectionsAutorun(
+ 	});
+ }
+ 
+-export class TitleMenu extends Disposable {
+-	constructor(
+-		menuId: MenuId,
+-		targetHtmlElement: HTMLElement,
+-		@IInstantiationService instantiationService: IInstantiationService,
+-	) {
+-		super();
+-
+-		const toolbar = instantiationService.createInstance(MenuWorkbenchToolBar, targetHtmlElement, menuId, {
+-			menuOptions: { renderShortTitle: true },
+-			toolbarOptions: { primaryGroup: (g) => g === 'primary' }
+-		});
+-		this._store.add(toolbar);
+-	}
+-}
+diff --git a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/inputCodeEditorView.ts b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/inputCodeEditorView.ts
+index db94b20..2b931af 100644
+--- a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/inputCodeEditorView.ts
++++ b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/inputCodeEditorView.ts
+@@ -174,14 +174,6 @@ export class InputCodeEditorView extends CodeEditorView {
+ 			)
+ 		);
+ 
+-		this._register(
+-			instantiationService.createInstance(
+-				TitleMenu,
+-				inputNumber === 1 ? MenuId.MergeInput1Toolbar : MenuId.MergeInput2Toolbar,
+-				this.htmlElements.toolbar
+-			)
+-		);
+-
+ 		this._register(autorunOpts({ debugName: `input${this.inputNumber}: update labels & text model` }, reader => {
+ 			const vm = this.viewModel.read(reader);
+ 			if (!vm) {
+diff --git a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/resultCodeEditorView.ts b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/resultCodeEditorView.ts
+index 4ba7a80..1a8cf3a 100644
+--- a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/resultCodeEditorView.ts
++++ b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/resultCodeEditorView.ts
+@@ -119,14 +119,6 @@ export class ResultCodeEditorView extends CodeEditorView {
+ 				viewModel.model.translateBaseRangeToResult(baseRange)
+ 			)
+ 		);
+-
+-		this._register(
+-			instantiationService.createInstance(
+-				TitleMenu,
+-				MenuId.MergeInputResultToolbar,
+-				this.htmlElements.toolbar
+-			)
+-		);
+ 	}
+ 
+ 	private readonly decorations = derived(this, reader => {
+diff --git a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/baseCodeEditorView.ts b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/baseCodeEditorView.ts
+index e43788e..c28ed07 100644
+--- a/src/vs/workbench/contrib/mergeEditor/browser/view/editors/baseCodeEditorView.ts
++++ b/src/vs/workbench/contrib/mergeEditor/browser/view/editors/baseCodeEditorView.ts
+@@ -30,10 +30,6 @@ export class BaseCodeEditorView extends CodeEditorView {
+ 			createSelectionsAutorun(this, (baseRange, viewModel) => baseRange)
+ 		);
+ 
+-		this._register(
+-			instantiationService.createInstance(TitleMenu, MenuId.MergeBaseToolbar, this.htmlElements.title)
+-		);
+-
+ 		this._register(
+ 			autorunWithStore((reader, store) => {
+ 				/** @description update checkboxes */
+diff --git a/src/vs/workbench/contrib/mergeEditor/browser/view/conflictActions.ts b/src/vs/workbench/contrib/mergeEditor/browser/view/conflictActions.ts
+index 440c1ec..723b4d7 100644
+--- a/src/vs/workbench/contrib/mergeEditor/browser/view/conflictActions.ts
++++ b/src/vs/workbench/contrib/mergeEditor/browser/view/conflictActions.ts
+@@ -118,7 +118,7 @@ export class ActionsSource {
+ 
+ 			const otherInputNumber = inputNumber === 1 ? 2 : 1;
+ 
+-			if (state.kind !== ModifiedBaseRangeStateKind.unrecognized && !state.isInputIncluded(inputNumber)) {
++			if ((state.kind !== ModifiedBaseRangeStateKind.unrecognized || !handled) && !state.isInputIncluded(inputNumber)) {
+ 				if (!state.isInputIncluded(otherInputNumber) || !this.viewModel.shouldUseAppendInsteadOfAccept.read(reader)) {
+ 					result.push(
+ 						command(localize('accept', "Accept {0}", inputData.title), async () => {
+@@ -193,7 +193,11 @@ export class ActionsSource {
+ 							localize('ignore', 'Ignore'),
+ 							async () => {
+ 								transaction((tx) => {
+-									model.setInputHandled(modifiedBaseRange, inputNumber, true, tx);
++									if (state.kind === ModifiedBaseRangeStateKind.unrecognized && model.isInputHandled(modifiedBaseRange, otherInputNumber).get()) {
++                                    model.setState(modifiedBaseRange, ModifiedBaseRangeState.base, true, tx);
++                                } else {
++                                    model.setInputHandled(modifiedBaseRange, inputNumber, true, tx);
++                                }
+ 								});
+ 							},
+ 							localize('markAsHandledTooltip', "Don't take this side of the conflict.")
+diff --git a/src/vs/workbench/contrib/mergeEditor/browser/standalone.ts b/src/vs/workbench/contrib/mergeEditor/browser/standalone.ts
+new file mode 100644
+--- /dev/null
++++ b/src/vs/workbench/contrib/mergeEditor/browser/standalone.ts
+@@ -0,0 +1,199 @@
++/*---------------------------------------------------------------------------------------------
++ * Copyright (c) Microsoft Corporation. All rights reserved.
++ * Licensed under the MIT License. See License.txt in the project root for license information.
++ * Standalone host adapted for Glink; merge model and editor views remain upstream implementations.
++ *--------------------------------------------------------------------------------------------*/
++import { editor, Uri } from 'monaco-editor/editor';
++import 'monaco-editor/features/codeEditor/register';
++import 'monaco-editor/features/contextmenu/register';
++import 'monaco-editor/features/codicon/register';
++import 'monaco-editor/features/tokenization/register';
++import 'monaco-editor/editor/browser/coreCommands';
++import 'monaco-editor/languages/definitions/typescript/register';
++import 'monaco-editor/languages/definitions/javascript/register';
++import 'monaco-editor/languages/definitions/css/register';
++import 'monaco-editor/languages/definitions/html/register';
++import { StandaloneServices } from '../../../../editor/standalone/browser/standaloneServices.ts';
++import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.ts';
++import { IThemeService } from '../../../../platform/theme/common/themeService.ts';
++import { Registry } from '../../../../platform/registry/common/platform.ts';
++import { Extensions } from '../../../../platform/theme/common/colorUtils.ts';
++import { DisposableStore } from '../../../../base/common/lifecycle.ts';
++import { observableValue, autorun, autorunWithStore, transaction } from '../../../../base/common/observable.ts';
++import { MergeEditorModel } from './model/mergeEditorModel.ts';
++import { MergeDiffComputer } from './model/diffComputer.ts';
++import { MergeEditorTelemetry } from './telemetry.ts';
++import { InputCodeEditorView } from './view/editors/inputCodeEditorView.ts';
++import { ResultCodeEditorView } from './view/editors/resultCodeEditorView.ts';
++import { MergeEditorViewModel } from './view/viewModel.ts';
++import { ScrollSynchronizer } from './view/scrollSynchronizer.ts';
++import { ViewZoneComputer } from './view/viewZones.ts';
++import { MergeMarkersController } from './mergeMarkers/mergeMarkersController.ts';
++import './view/media/mergeEditor.css';
++
++export function createUpstreamMergeEditor(container, options) {
++  const store = new DisposableStore();
++  const events = new EventTarget();
++  const instantiation = StandaloneServices.get(IInstantiationService);
++  const id = crypto.randomUUID();
++  const createModel = (content, name) => editor.createModel(content, options.language,
++    Uri.from({ scheme: 'glink-merge', authority: id, path: '/' + name }));
++  const base = createModel(options.base, 'base');
++  const incoming = createModel(options.incoming.content, 'incoming');
++  const current = createModel(options.current.content, 'current');
++  const result = createModel(options.result, options.path);
++  const model = instantiation.createInstance(MergeEditorModel,
++    base,
++    { ...options.incoming, textModel: incoming },
++    { ...options.current, textModel: current },
++    result,
++    instantiation.createInstance(MergeDiffComputer),
++    { resetResult: options.resetResult },
++    instantiation.createInstance(MergeEditorTelemetry),
++  );
++  const view = observableValue('view', undefined);
++  const baseView = observableValue('base', undefined);
++  const showChanges = observableValue('nonConflictingChanges', false);
++  const first = instantiation.createInstance(InputCodeEditorView, 1, view);
++  const second = instantiation.createInstance(InputCodeEditorView, 2, view);
++  const output = instantiation.createInstance(ResultCodeEditorView, view);
++  const viewModel = instantiation.createInstance(MergeEditorViewModel,
++    model, first, second, output, baseView, showChanges);
++  const layout = observableValue('layout', { kind: 'mixed', showBase: false, showBaseAtTop: true });
++  const sync = new ScrollSynchronizer(view, first, second, baseView, output, layout);
++  const zones = new ViewZoneComputer(first.editor, second.editor, output.editor);
++  const root = document.createElement('div');
++  root.className = 'glink-merge-host monaco-workbench';
++  const body = document.createElement('div');
++  body.className = 'merge-editor';
++  const inputs = document.createElement('div');
++  inputs.className = 'merge-inputs';
++  body.append(inputs);
++  root.append(body);
++  container.append(root);
++  for (const [parent, codeView, readOnly] of [[inputs, first, true], [inputs, second, true], [body, output, false]]) {
++    const slot = document.createElement('div');
++    slot.className = readOnly ? 'merge-slot' : 'merge-slot merge-result';
++    parent.append(slot);
++    slot.append(codeView.view.element);
++    codeView.updateOptions({
++      readOnly,
++      minimap: { enabled: false },
++      fontSize: options.fontSize ?? 12,
++      fontFamily: options.fontFamily,
++      scrollBeyondLastLine: true,
++      automaticLayout: false,
++    });
++    const resize = new ResizeObserver(() => codeView.view.layout(slot.clientWidth, slot.clientHeight, 0, 0));
++    resize.observe(slot);
++    store.add({ dispose: () => resize.disconnect() });
++  }
++  view.set(viewModel, undefined);
++  store.add(autorunWithStore((reader, zoneStore) => {
++    sync.stopSync();
++    const computed = zones.computeViewZones(reader, viewModel, {
++      codeLensesVisible: true,
++      showNonConflictingChanges: false,
++      shouldAlignBase: false,
++      shouldAlignResult: false,
++    });
++    for (const [codeEditor, entries] of [
++      [first.editor, computed.input1ViewZones],
++      [second.editor, computed.input2ViewZones],
++      [output.editor, computed.resultViewZones],
++    ]) {
++      const ids = [];
++      codeEditor.changeViewZones(accessor => {
++        for (const zone of entries) {
++          zone.create(accessor, ids, zoneStore);
++        }
++      });
++      zoneStore.add({ dispose() {
++        codeEditor.changeViewZones(accessor => ids.forEach(zone => accessor.removeZone(zone)));
++      } });
++    }
++    sync.startSync();
++    sync.updateScrolling();
++  }));
++  const themeService = StandaloneServices.get(IThemeService);
++  const applyTheme = () => {
++    const theme = themeService.getColorTheme();
++    for (const color of Registry.as(Extensions.ColorContribution).getColors()) {
++      const value = theme.getColor(color.id);
++      if (value) {
++        root.style.setProperty('--vscode-' + color.id.replaceAll('.', '-'), value.toString());
++      }
++    }
++  };
++  applyTheme();
++  store.add(themeService.onDidColorThemeChange(applyTheme));
++  let baseline;
++  let baselineRemaining;
++  let initialized = false;
++  store.add(result.onDidChangeContent(() => {
++    if (initialized) events.dispatchEvent(new Event('change'));
++  }));
++  store.add(autorun(reader => {
++    model.unhandledConflictsCount.read(reader);
++    if (initialized) events.dispatchEvent(new Event('change'));
++  }));
++  const ready = model.onInitialized.then(() => {
++    if (!options.resetResult && /^<{7,}(?: |$)/m.test(options.result)) {
++      store.add(new MergeMarkersController(output.editor, view));
++      store.add(autorun(reader => {
++        const ranges = model.modifiedBaseRanges.read(reader);
++        model.resultTextModelDiffs.diffs.read(reader);
++        transaction(tx => {
++          for (const range of ranges) {
++            const resultRange = model.getLineRangeInResult(range.baseRange, reader);
++            const text = result.getLinesContent()
++              .slice(resultRange.startLineNumber - 1, resultRange.endLineNumberExclusive - 1)
++              .join('\n');
++            if (/^<{7,}(?: |$)/m.test(text)) model.setHandled(range, false, tx);
++          }
++        });
++      }));
++    }
++    baseline = result.getAlternativeVersionId();
++    baselineRemaining = model.unhandledConflictsCount.get();
++    initialized = true;
++    transaction(tx => viewModel.setActiveModifiedBaseRange(model.modifiedBaseRanges.get().find(range => range.isConflicting), tx));
++    events.dispatchEvent(new Event('change'));
++  });
++  return {
++    ready,
++    get value() { return result.getValue(undefined, true); },
++    get dirty() { return initialized && (baseline !== result.getAlternativeVersionId()
++      || baselineRemaining !== model.unhandledConflictsCount.get()); },
++    get remainingConflicts() { return model.unhandledConflictsCount.get(); },
++    async valueWithConflictMarkers() {
++      const value = /^<{7,}(?: |$)/m.test(result.getValue())
++        ? result.getValue() : await model.getResultValueWithConflictMarkers();
++      const withEol = value.replace(/\r?\n/g, result.getEOL());
++      return options.result.startsWith('\uFEFF') && !withEol.startsWith('\uFEFF')
++        ? '\uFEFF' + withEol : withEol;
++    },
++    onChange(listener, signal) { events.addEventListener('change', listener, { signal }); },
++    focus() { output.editor.focus(); },
++    nextConflict() { viewModel.goToNextModifiedBaseRange(range => !model.isHandled(range).get()); },
++    markSaved() {
++      baseline = result.getAlternativeVersionId();
++      baselineRemaining = model.unhandledConflictsCount.get();
++      events.dispatchEvent(new Event('change'));
++    },
++    setReadOnly(value) { output.editor.updateOptions({ readOnly: value }); },
++    dispose() {
++      initialized = false;
++      store.dispose();
++      sync.dispose();
++      viewModel.dispose();
++      for (const codeView of [first, second, output]) {
++        codeView.dispose();
++        codeView.editor.dispose();
++      }
++      model.dispose();
++      for (const textModel of [base, incoming, current, result]) textModel.dispose();
++      root.remove();
++    },
++  };
++}

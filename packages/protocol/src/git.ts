@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { GitConflict, GitConflictDiff, GitOperation } from './git-operation.ts';
+export * from './git-operation.ts';
 
 export * from './worktree-deletion.js';
 export * from './git-checkout.js';
@@ -116,6 +118,7 @@ export interface GitFileChange {
   originalPath?: string;
   type: GitDiffType;
   stageBlockedReason?: string;
+  conflict?: GitConflict;
 }
 
 export interface ChangesSnapshot {
@@ -128,6 +131,7 @@ export interface ChangesSnapshot {
   submodulePaths?: string[];
   commitBlockedReason?: string;
   amendBlockedReason?: string;
+  operation?: GitOperation;
 }
 
 export interface WorktreeStatus extends ChangesSnapshot {
@@ -142,7 +146,19 @@ export interface FileDiffResponse {
   original: string;
   modified: string;
   indexPatch?: GitIndexPatch;
+  conflict?: GitConflictDiff;
 }
+
+export interface GitOperationResult {
+  status: WorktreeStatus;
+  error?: string;
+}
+
+export type GitOperationEvent
+  = | { progress: string }
+    | { edit: { id: string; message: string } }
+    | { result: GitOperationResult }
+    | { error: string };
 
 export interface GitDiffHunk {
   originalStart: number;

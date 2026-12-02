@@ -1,14 +1,16 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig, includeIgnoreFile } from 'eslint/config';
+import { defineConfig, globalIgnores, includeIgnoreFile } from 'eslint/config';
 import globals from 'globals';
 import stf from '@shrinktofit/eslint-config';
 import node from '@shrinktofit/eslint-config/node';
 import vue from '@shrinktofit/eslint-config/vue';
 
 export default defineConfig([
+  globalIgnores(['vendor/vscode/']),
   includeIgnoreFile([
     fileURLToPath(new URL('.gitignore', import.meta.url)),
     fileURLToPath(new URL('packages/app/.gitignore', import.meta.url)),
+    fileURLToPath(new URL('packages/merge-editor/.gitignore', import.meta.url)),
   ], { gitignoreResolution: true }),
   {
     settings: {
@@ -27,6 +29,10 @@ export default defineConfig([
     },
   },
   {
+    files: ['packages/merge-editor/src/**/*.ts'],
+    languageOptions: { globals: globals.browser },
+  },
+  {
     files: [
       'eslint.config.ts',
       'packages/*/*.config.ts',
@@ -35,6 +41,7 @@ export default defineConfig([
       'packages/extension-*/**/*.ts',
       'packages/contribution-point-service/**/*.ts',
       'packages/utils/**/*.ts',
+      'packages/merge-editor/scripts/**/*.ts',
     ],
     extends: [node.configs.recommended],
   },
