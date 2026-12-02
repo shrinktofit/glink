@@ -15,7 +15,7 @@ export function createRequestRouter(hosting: GitHostingService) {
 
   router.get('/health', (c) => c.json({ service: 'glink' }));
 
-  router.route('/git', createGitRouter(hosting));
+  router.route('/git', createGitRouter(hosting, tasks));
 
   return { router, tasks };
 }

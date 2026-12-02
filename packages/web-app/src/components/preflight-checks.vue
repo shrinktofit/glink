@@ -69,6 +69,10 @@ defineProps<{
       >
         {{ check.detail }}
       </p>
+      <slot
+        name="after-check"
+        :check="check"
+      />
     </li>
   </ol>
 </template>

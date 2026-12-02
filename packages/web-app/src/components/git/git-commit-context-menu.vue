@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n';
 import { useTemplateRef } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
-import type { GitWorktree } from '@glink/protocol/git';
+import { GitReplayOperation, type GitWorktree } from '@glink/protocol/git';
 import { copyText } from '../../copy-text.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
 
@@ -17,12 +17,24 @@ const props = withDefaults(defineProps<{
   branches?: readonly string[];
   worktrees: readonly GitWorktree[];
   branchActionsDisabled?: boolean;
-}>(), { branches: () => [], branchActionsDisabled: false });
+  selectedCount?: number;
+  currentBranch?: string;
+}>(), {
+  branches: () => [],
+  branchActionsDisabled: false,
+  selectedCount: 1,
+  currentBranch: undefined,
+});
 const emit = defineEmits<{
   close: [];
   checkout: [];
   openWorktree: [path: string];
   deleteBranch: [branch: string];
+  pushBranch: [branch: string];
+  checkoutBranch: [branch: string];
+  createBranch: [];
+  replay: [operation: GitReplayOperation];
+  reset: [];
 }>();
 const menu = useTemplateRef<InstanceType<typeof VList>>('menu');
 
@@ -53,11 +65,42 @@ async function copySha() {
       :aria-label="t('git.commitActions')"
     >
       <button
+        v-if="selectedCount === 1"
         role="menuitem"
         :disabled="checkoutDisabled"
         @click="!checkoutDisabled && emit('checkout')"
       >
         {{ t('git.checkoutDetached') }}
+      </button>
+      <button
+        v-if="selectedCount === 1"
+        role="menuitem"
+        :disabled="branchActionsDisabled"
+        @click="!branchActionsDisabled && emit('createBranch')"
+      >
+        {{ t('git.createBranch') }}
+      </button>
+      <button
+        role="menuitem"
+        :disabled="branchActionsDisabled"
+        @click="!branchActionsDisabled && emit('replay', GitReplayOperation.cherryPick)"
+      >
+        {{ t('git.cherryPickCommits', { count: selectedCount }, selectedCount) }}
+      </button>
+      <button
+        role="menuitem"
+        :disabled="branchActionsDisabled"
+        @click="!branchActionsDisabled && emit('replay', GitReplayOperation.revert)"
+      >
+        {{ t('git.revertCommits', { count: selectedCount }, selectedCount) }}
+      </button>
+      <button
+        v-if="selectedCount === 1"
+        role="menuitem"
+        :disabled="branchActionsDisabled"
+        @click="!branchActionsDisabled && emit('reset')"
+      >
+        {{ t('git.resetHere', { branch: currentBranch ?? 'HEAD' }) }}
       </button>
       <hr role="separator">
       <button
@@ -119,6 +162,8 @@ async function copySha() {
               :disabled="branchActionsDisabled"
               @open-worktree="emit('openWorktree', $event)"
               @delete-branch="emit('deleteBranch', $event)"
+              @push-branch="emit('pushBranch', $event)"
+              @checkout-branch="emit('checkoutBranch', $event)"
             />
           </v-list>
         </v-menu>

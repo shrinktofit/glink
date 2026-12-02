@@ -7,6 +7,14 @@ import {
   type GitIndexSelectionInput,
   type GitCheckoutInput,
   type BranchDeletionProgress,
+  type GitPushTarget,
+  type GitPushInput,
+  type GitCheckoutBranchInput,
+  type GitCreateBranchInput,
+  type GitReplayTarget,
+  type GitReplayInput,
+  type GitReplayEvent,
+  type GitResetInput,
 } from '@glink/protocol/git';
 import type { GitService } from './git-service.js';
 
@@ -20,6 +28,45 @@ export class GitRepoService {
 
   readonly repoPath: string;
   readonly gitService: GitService;
+
+  checkoutBranch(input: GitCheckoutBranchInput) {
+    return this.gitService.checkoutBranch(this.repoPath, input);
+  }
+
+  createBranch(input: GitCreateBranchInput) {
+    return this.gitService.createBranch(this.repoPath, input);
+  }
+
+  prepareReplay(input: GitReplayTarget, signal?: AbortSignal) {
+    return this.gitService.prepareReplay(this.repoPath, input, signal);
+  }
+
+  replayCommits(
+    input: GitReplayInput,
+    onProgress: (progress: Extract<GitReplayEvent, { progress: unknown }>['progress']) => void,
+  ) {
+    return this.gitService.replayCommits(this.repoPath, input, onProgress);
+  }
+
+  prepareReset(target: string, signal?: AbortSignal) {
+    return this.gitService.prepareReset(this.repoPath, target, signal);
+  }
+
+  resetHead(input: GitResetInput) {
+    return this.gitService.resetHead(this.repoPath, input);
+  }
+
+  getPushOptions(branch: string, signal?: AbortSignal) {
+    return this.gitService.getPushOptions(this.repoPath, branch, signal);
+  }
+
+  previewPush(target: GitPushTarget, signal?: AbortSignal) {
+    return this.gitService.previewPush(this.repoPath, target, signal);
+  }
+
+  push(input: GitPushInput, onProgress: (progress: string) => void) {
+    return this.gitService.push(this.repoPath, input, onProgress);
+  }
 
   fetch(remote?: string) {
     return this.gitService.fetch(this.repoPath, remote);

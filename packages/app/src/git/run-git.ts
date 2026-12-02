@@ -6,6 +6,8 @@ import { GitIndexLockedError } from './git-index-locked-error.ts';
 interface GitRunOptions {
   input?: string | Uint8Array;
   signal?: AbortSignal;
+  onProgress?: (progress: string) => void;
+  env?: NodeJS.ProcessEnv;
 }
 
 export function runGit(
@@ -30,7 +32,12 @@ export function runGit(
     const child = spawn('git', ['-C', repoPath, ...args], {
       windowsHide: true,
       detached: process.platform !== 'win32',
-      env: { ...process.env, GIT_LITERAL_PATHSPECS: '1', GIT_OPTIONAL_LOCKS: '0' },
+      env: {
+        ...process.env,
+        ...options.env,
+        GIT_LITERAL_PATHSPECS: '1',
+        GIT_OPTIONAL_LOCKS: '0',
+      },
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -46,6 +53,7 @@ export function runGit(
       }
     });
     child.stderr.on('data', (chunk: Buffer) => {
+      options.onProgress?.(chunk.toString('utf8'));
       stderrLength += chunk.length;
       if (stderrLength > 32 * 1024 * 1024) {
         executionError = new Error('Git stderr exceeded 32 MiB.');

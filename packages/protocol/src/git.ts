@@ -4,6 +4,8 @@ export * from './worktree-deletion.js';
 export * from './git-checkout.js';
 export * from './preflight.js';
 export * from './branch-deletion.js';
+export * from './git-push.ts';
+export * from './git-history-actions.ts';
 export const commitGraphPath = '/api/git/commits';
 export const commitGraphLimit = 500;
 export const worktreeStatusPath = '/api/git/status';

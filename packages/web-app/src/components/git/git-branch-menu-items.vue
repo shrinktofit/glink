@@ -14,6 +14,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   openWorktree: [path: string];
   deleteBranch: [branch: string];
+  pushBranch: [branch: string];
+  checkoutBranch: [branch: string];
 }>();
 // Preserve Git's worktree list order, including its main-worktree-first ordering.
 const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
@@ -22,6 +24,13 @@ const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
 </script>
 
 <template>
+  <button
+    role="menuitem"
+    :disabled="disabled || !!checkoutWorktree"
+    @click="!disabled && !checkoutWorktree && emit('checkoutBranch', branch)"
+  >
+    {{ t('git.checkoutBranch') }}
+  </button>
   <v-tooltip
     v-if="checkoutWorktree"
     :text="checkoutWorktree.path"
@@ -46,6 +55,13 @@ const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
     v-if="checkoutWorktree"
     role="separator"
   >
+  <button
+    role="menuitem"
+    :disabled="disabled"
+    @click="!disabled && emit('pushBranch', branch)"
+  >
+    {{ t('git.pushBranch') }}
+  </button>
   <button
     role="menuitem"
     :disabled="disabled"

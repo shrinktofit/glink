@@ -43,6 +43,8 @@ const emit = defineEmits<{
   selectCommit: [sha: string];
   back: [];
   deleteBranch: [branch: string];
+  pushBranch: [branch: string];
+  checkoutBranch: [branch: string];
   fetch: [remote?: string];
 }>();
 const filter = ref('');
@@ -129,6 +131,14 @@ function showBranchMenu(event: MouseEvent, branch: GitReference) {
 
 function selectReference(reference: GitReference) {
   emit('selectCommit', reference.sha);
+}
+
+function checkoutBranch(branch: GitReference) {
+  if (props.busy || props.fetching || branch.current) {
+    return;
+  }
+  context.value = undefined;
+  emit('checkoutBranch', branch.name);
 }
 
 function showFetchMenu(event: MouseEvent, remote?: string) {
@@ -261,6 +271,7 @@ function fetchContext() {
           :multiple="false"
           :aria-label="t('git.branches')"
           @select="selectReference"
+          @activate="checkoutBranch"
           @contextmenu="showBranchMenu"
         >
           <template #prefix="{ item }">
@@ -401,6 +412,8 @@ function fetchContext() {
           :disabled="busy"
           @open-worktree="emit('openRepository', $event); context = undefined"
           @delete-branch="emit('deleteBranch', $event); context = undefined"
+          @push-branch="emit('pushBranch', $event); context = undefined"
+          @checkout-branch="emit('checkoutBranch', $event); context = undefined"
         />
         <button
           v-else

@@ -15,6 +15,14 @@ import {
   worktreeModificationPath,
   repositoryOverviewPath,
   gitFetchPath,
+  gitPushOptionsPath,
+  gitPushPreviewPath,
+  gitPushPath,
+  type GitPushOptions,
+  type GitPushTarget,
+  type GitPushInput,
+  type GitPushResult,
+  type GitPushEvent,
   type RepositoryOverview,
   type CommitGraphResponse,
   type FileDiffResponse,
@@ -39,12 +47,129 @@ import {
   type BranchDeletionPlan,
   type BranchDeletionProgress,
   type BranchDeletionResult,
+  gitCheckoutBranchPath,
+  gitCreateBranchPath,
+  gitReplayPath,
+  gitResetPath,
+  type GitCheckoutBranchInput,
+  type GitCreateBranchInput,
+  type GitCreateBranchResult,
+  type GitReplayTarget,
+  type GitReplayInput,
+  type GitReplayPlan,
+  type GitReplayEvent,
+  type GitReplayResult,
+  type GitResetInput,
+  type GitResetPlan,
 } from '@glink/protocol/git';
 import { GitCheckoutError } from './git-checkout-error.js';
 import { readJsonEvents } from '../read-json-events.js';
 import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
 
 export class GitService {
+  checkoutBranch(repoPath: string, input: GitCheckoutBranchInput) {
+    return this._request<GitCheckoutResult>(gitCheckoutBranchPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
+  createBranch(repoPath: string, input: GitCreateBranchInput) {
+    return this._request<GitCreateBranchResult>(gitCreateBranchPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
+  prepareReplay(repoPath: string, input: GitReplayTarget, signal?: AbortSignal) {
+    return this._request<GitReplayPlan>(`${gitReplayPath}/preview`, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
+  async replayCommits(
+    repoPath: string, input: GitReplayInput,
+    onProgress: (progress: Extract<GitReplayEvent, { progress: unknown }>['progress']) => void,
+  ): Promise<GitReplayResult> {
+    const response = await fetch(gitReplayPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+    const interrupted = 'The operation response was interrupted. Check HEAD and local changes.';
+    let result: GitReplayResult | undefined;
+    for await (const event of readJsonEvents<GitReplayEvent>(response, interrupted)) {
+      if ('progress' in event) {
+        onProgress(event.progress);
+      } else if ('result' in event) {
+        result = event.result;
+      } else {
+        throw new Error(event.error);
+      }
+    }
+    if (!result) {
+      throw new Error(interrupted);
+    }
+    return result;
+  }
+
+  prepareReset(repoPath: string, target: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ repoPath, target });
+    return this._request<GitResetPlan>(`/api/git/reset-plan?${query}`, { signal });
+  }
+
+  resetHead(repoPath: string, input: GitResetInput) {
+    return this._request<{ head: string }>(gitResetPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+  }
+
+  getPushOptions(repoPath: string, branch: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ repoPath, branch });
+    return this._request<GitPushOptions>(`${gitPushOptionsPath}?${query}`, { signal });
+  }
+
+  previewPush(repoPath: string, target: GitPushTarget, signal?: AbortSignal) {
+    return this._request<GitPushResult>(gitPushPreviewPath, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...target }),
+    });
+  }
+
+  async push(
+    repoPath: string, input: GitPushInput, onProgress: (progress: string) => void,
+  ): Promise<GitPushResult> {
+    const response = await fetch(gitPushPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+    const interrupted = 'Push connection interrupted. Check the remote before retrying.';
+    let result: GitPushResult | undefined;
+    for await (const event of readJsonEvents<GitPushEvent>(response, interrupted)) {
+      if ('progress' in event) {
+        onProgress(event.progress);
+      } else if ('result' in event) {
+        result = event.result;
+      } else {
+        throw new Error(event.error);
+      }
+    }
+    if (!result) {
+      throw new Error(interrupted);
+    }
+    return result;
+  }
+
   fetch(repoPath: string, remote?: string) {
     return this._request<void>(gitFetchPath, {
       method: 'POST',

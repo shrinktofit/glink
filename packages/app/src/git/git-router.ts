@@ -7,12 +7,26 @@ import {
   gitIndexHunkInputSchema,
   gitIndexSelectionInputSchema,
   gitFetchInputSchema,
+  gitPushTargetSchema,
+  gitPushInputSchema,
+  type GitPushEvent,
+  gitCheckoutBranchInputSchema,
+  gitCreateBranchInputSchema,
+  gitReplayTargetSchema,
+  gitReplayInputSchema,
+  gitResetInputSchema,
+  type GitReplayEvent,
 } from '@glink/protocol/git';
 import { pullRequestIdSchema } from '@glink/protocol/git-hosting';
 import type { GitHostingService } from './git-hosting-service.ts';
 import { checkoutDetached, prepareCheckout } from './checkout.ts';
+import { checkoutBranch, createBranch } from './branches.ts';
+import { prepareReplay, replayCommits } from './replay.ts';
+import { prepareReset, resetHead } from './reset.ts';
 import { readCommits } from './read-commits.ts';
 import { fetchRepository } from './fetch.ts';
+import { readPushOptions, previewPush, pushBranch } from './push.ts';
+import type { RequestTasks } from '../request-tasks.ts';
 import { readRepositoryOverview } from './repository-overview.ts';
 import { readWorktreeModification } from './read-changes.ts';
 import {
@@ -30,7 +44,7 @@ import {
   readWorktreeStatus,
   GitIndexTransaction,
 } from './worktree.ts';
-import { readJson } from '../http-responses.ts';
+import { readJson, streamJson } from '../http-responses.ts';
 
 async function gitInput(c: Context): Promise<Record<string, unknown> & { repoPath: string }> {
   if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') {
@@ -47,7 +61,7 @@ async function gitInput(c: Context): Promise<Record<string, unknown> & { repoPat
   return { ...body, repoPath: body.repoPath };
 }
 
-export function createGitRouter(hosting: GitHostingService) {
+export function createGitRouter(hosting: GitHostingService, tasks: RequestTasks) {
   const router = new Hono();
 
   router.get('/pull-request-links', async (c) => {
@@ -91,6 +105,58 @@ export function createGitRouter(hosting: GitHostingService) {
     }));
   });
 
+  router.post('/checkout-branch', async (c) => {
+    const body = await gitInput(c);
+    const input = gitCheckoutBranchInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid branch checkout request.' });
+    }
+    return c.json(await checkoutBranch(body.repoPath, input.data));
+  });
+
+  router.post('/create-branch', async (c) => {
+    const body = await gitInput(c);
+    const input = gitCreateBranchInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid branch creation request.' });
+    }
+    return c.json(await createBranch(body.repoPath, input.data));
+  });
+
+  router.post('/replay/preview', async (c) => {
+    const body = await gitInput(c);
+    const input = gitReplayTargetSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid commit replay request.' });
+    }
+    return c.json(await prepareReplay(body.repoPath, input.data, c.req.raw.signal));
+  });
+
+  router.post('/replay', async (c) => {
+    const body = await gitInput(c);
+    const input = gitReplayInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid commit replay request.' });
+    }
+    return streamJson<GitReplayEvent>(c, tasks, async (send) => {
+      const result = await replayCommits(body.repoPath, input.data, send);
+      send({ result });
+    });
+  });
+
+  router.get('/reset-plan', async (c) => {
+    return c.json(await prepareReset(repositoryPath(c), commitSha(c, 'target'), c.req.raw.signal));
+  });
+
+  router.post('/reset', async (c) => {
+    const body = await gitInput(c);
+    const input = gitResetInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid reset request.' });
+    }
+    return c.json(await resetHead(body.repoPath, input.data));
+  });
+
   router.post('/fetch', async (c) => {
     const body = await gitInput(c);
     const input = gitFetchInputSchema.safeParse(body);
@@ -99,6 +165,35 @@ export function createGitRouter(hosting: GitHostingService) {
     }
     await fetchRepository(body.repoPath, input.data);
     return c.json({});
+  });
+
+  router.get('/push-options', async (c) => {
+    const branch = c.req.query('branch');
+    if (!branch) {
+      throw new HTTPException(400, { message: 'A local branch is required.' });
+    }
+    return c.json(await readPushOptions(repositoryPath(c), branch, c.req.raw.signal));
+  });
+
+  router.post('/push-preview', async (c) => {
+    const body = await gitInput(c);
+    const input = gitPushTargetSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid push target.' });
+    }
+    return c.json(await previewPush(body.repoPath, input.data, c.req.raw.signal));
+  });
+
+  router.post('/push', async (c) => {
+    const body = await gitInput(c);
+    const input = gitPushInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid push request.' });
+    }
+    return streamJson<GitPushEvent>(c, tasks, async (send) => {
+      const result = await pushBranch(body.repoPath, input.data, (progress) => send({ progress }));
+      send({ result });
+    });
   });
 
   router.get('/overview', async (c) => {

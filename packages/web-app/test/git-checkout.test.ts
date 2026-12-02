@@ -34,9 +34,10 @@ const commits = [oldHead, target].map((sha) => ({
   authoredAt: '2026-11-26T00:00:00Z',
 }));
 
-function openDialog(prepared = unsafePlan) {
+function openDialog(prepared: GitCheckoutPlan | Promise<GitCheckoutPlan> = unsafePlan) {
   const service = new GitService();
-  const prepare = vi.spyOn(service, 'prepareCheckout').mockResolvedValue(prepared);
+  const prepare = vi.spyOn(service, 'prepareCheckout')
+    .mockImplementation(() => Promise.resolve(prepared));
   const execute = vi.fn<(input: unknown) => Promise<GitCheckoutResult>>()
     .mockResolvedValue({ head: target });
   const repo = new GitRepoService(service, 'C:/fixture');
@@ -54,6 +55,7 @@ describe('Shared checkout protection dialog', () => {
     /// @expect Show the proposed name but perform no mutation.
     const { wrapper, execute } = openDialog();
     await flushPromises();
+    expect(wrapper.get<HTMLDialogElement>('dialog').element.open).toBe(true);
     expect(wrapper.get<HTMLInputElement>('input').element.value).toBe(suggestion);
     expect(wrapper.get('h2').text()).toBe('Create backup branch');
     expect(wrapper.text())
@@ -64,6 +66,77 @@ describe('Shared checkout protection dialog', () => {
     expect(wrapper.emitted('close')).toHaveLength(1);
     expect(execute).not.toHaveBeenCalled();
     expect(wrapper.emitted('changed')).toBeUndefined();
+  });
+
+  it('keeps safe checkout silent during preflight, execution, and success', async () => {
+    /// @case Both preflight and checkout take time, then checkout succeeds without needing backup.
+    /// @expect Never open a modal while still executing once and reporting the new HEAD.
+    const prepared = Promise.withResolvers<GitCheckoutPlan>();
+    const finished = Promise.withResolvers<GitCheckoutResult>();
+    const { wrapper, execute } = openDialog(prepared.promise);
+    execute.mockReturnValueOnce(finished.promise);
+    const dialog = wrapper.get<HTMLDialogElement>('dialog').element;
+    expect(dialog.open).toBe(false);
+    prepared.resolve({ target, current: { head: oldHead, branch: 'main' } });
+    await flushPromises();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(dialog.open).toBe(false);
+    finished.resolve({ head: target });
+    await flushPromises();
+    expect(dialog.open).toBe(false);
+    expect(wrapper.emitted('checkedOut')).toEqual([[{ head: target }]]);
+    expect(wrapper.emitted('close')).toHaveLength(1);
+  });
+
+  it('opens the diagnostic only after preflight fails', async () => {
+    /// @case Silent preflight fails before a checkout can be sent.
+    /// @expect Show the failure without sending a mutation; allow the user to close it.
+    const prepared = Promise.withResolvers<GitCheckoutPlan>();
+    const { wrapper, execute } = openDialog(prepared.promise);
+    expect(wrapper.get<HTMLDialogElement>('dialog').element.open).toBe(false);
+    prepared.reject(new Error('Repository is unavailable'));
+    await flushPromises();
+    expect(wrapper.get<HTMLDialogElement>('dialog').element.open).toBe(true);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Repository is unavailable');
+    expect(execute).not.toHaveBeenCalled();
+    await wrapper.get('footer button').trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(1);
+  });
+
+  it('opens a failed silent checkout and retries only after an explicit recheck', async () => {
+    /// @case Safe preflight succeeds but Git refuses checkout because files would be overwritten.
+    /// @expect Show the conflict and retry only when the user chooses to continue.
+    const { wrapper, execute } = openDialog({ target, current: { head: oldHead, branch: 'main' } });
+    execute.mockRejectedValueOnce(new GitCheckoutError('local.txt would be overwritten', {
+      issue: GitCheckoutIssue.failed,
+    }));
+    expect(wrapper.get<HTMLDialogElement>('dialog').element.open).toBe(false);
+    await flushPromises();
+    expect(wrapper.get<HTMLDialogElement>('dialog').element.open).toBe(true);
+    expect(wrapper.get('[role="alert"]').text()).toContain('local.txt');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(wrapper.emitted('close')).toBeUndefined();
+    const recheck = wrapper.findAll('footer button')
+      .find((button) => button.text() === 'Check again and continue')!;
+    await recheck.trigger('click');
+    await flushPromises();
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(wrapper.emitted('close')).toHaveLength(1);
+  });
+
+  it('abandons silent preflight when its view is unmounted', async () => {
+    /// @case The view closes while silent preflight is pending, then the read finishes late.
+    /// @expect Abort the read without starting checkout or opening a diagnostic after unmount.
+    const prepared = Promise.withResolvers<GitCheckoutPlan>();
+    const { wrapper, prepare, execute } = openDialog(prepared.promise);
+    const signal = prepare.mock.calls[0][2]!;
+    expect(wrapper.get<HTMLDialogElement>('dialog').element.open).toBe(false);
+    wrapper.unmount();
+    expect(signal.aborted).toBe(true);
+    prepared.resolve(unsafePlan);
+    await flushPromises();
+    expect(execute).not.toHaveBeenCalled();
+    expect(wrapper.emitted('checkedOut')).toBeUndefined();
   });
 
   it('automatically executes safe checkout without requesting backup confirmation', async () => {

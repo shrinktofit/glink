@@ -72,7 +72,7 @@ async function readBranchNameIssue(
   }
 }
 
-async function checkCheckoutState(repoPath: string, signal?: AbortSignal) {
+export async function checkCheckoutState(repoPath: string, signal?: AbortSignal) {
   const [state, gitDir] = await Promise.all([
     readStatusEntries(repoPath, undefined, signal),
     runGit(repoPath, ['rev-parse', '--absolute-git-dir'], { signal }),

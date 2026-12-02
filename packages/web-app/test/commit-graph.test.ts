@@ -262,9 +262,10 @@ describe('Copy commit SHA from its context menu', () => {
     await wrapper.setProps({ branch: undefined, references: [] });
     await row('N').trigger('contextmenu');
     const items = wrapper.findAll('[role="menuitem"]');
-    expect(items).toHaveLength(2);
-    expect(items[0].attributes('disabled')).toBeDefined();
-    expect(items[1].attributes('disabled')).toBeUndefined();
+    const copy = items.find((item) => item.text() === 'Copy commit SHA')!;
+    expect(copy.attributes('disabled')).toBeUndefined();
+    expect(items.find((item) => item.text() === 'Check out commit (detached HEAD)')!
+      .attributes('disabled')).toBeDefined();
     await wrapper.setProps({ branch: 'main' });
     expect(wrapper.findAll('[role="menuitem"]')[0].attributes('disabled')).toBeUndefined();
   });

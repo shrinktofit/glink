@@ -11,6 +11,10 @@ import type {
   WorktreeStatus,
   GitCheckoutInput,
   GitCheckoutResult,
+  GitCommit,
+  GitReplayOperation,
+  GitReplayResult,
+  GitCreateBranchResult,
 } from '@glink/protocol/git';
 import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service.js';
 import {
@@ -26,6 +30,10 @@ import GitHistoryView from './git-history-view.vue';
 import GitLocalChangesView from './git-local-changes-view.vue';
 import GitCheckoutDialog from './git-checkout-dialog.vue';
 import BranchDeleteDialog from './branch-delete-dialog.vue';
+import BranchPushDialog from './branch-push-dialog.vue';
+import BranchCreateDialog from './branch-create-dialog.vue';
+import CommitReplayDialog from './commit-replay-dialog.vue';
+import CommitResetDialog from './commit-reset-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
 import { useWorktreeModifications } from '../../git/use-worktree-modifications.ts';
 import { GitView } from './git-navigation.js';
@@ -68,7 +76,12 @@ const refreshKey = ref(0);
 const historyRefreshKey = ref(0);
 const selectedCommits = ref<string[]>([]);
 const checkoutTarget = ref<string>();
+const checkoutBranchName = ref<string>();
+const branchToCreate = ref<string>();
+const replaySelection = ref<{ operation: GitReplayOperation; commits: GitCommit[] }>();
+const resetTarget = ref<string>();
 const branchToDelete = ref<string>();
+const branchToPush = ref<string>();
 const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
 const unstagedSelection = createFileTreeSelection(['']);
 const stagedSelection = createFileTreeSelection(['']);
@@ -390,13 +403,90 @@ function selectCommit(sha: string, baseCommit?: string) {
 }
 
 function beginCheckout(sha: string) {
-  if (busy.value || loading.value || !statusReady.value) {
+  if (busy.value || fetching.value || loading.value || !statusReady.value) {
     return;
   }
   busy.value = true;
   controller?.abort();
   metadataController?.abort();
+  checkoutBranchName.value = undefined;
   checkoutTarget.value = sha;
+}
+
+function beginBranchCheckout(name: string) {
+  if (busy.value || fetching.value || loading.value || !statusReady.value) {
+    return;
+  }
+  const branch = overview.value?.branches.find((branch) => branch.name === name);
+  if (!branch) {
+    overviewError.value = t('historyActions.branchMissing', { branch: name });
+    return;
+  }
+  beginCheckout(branch.sha);
+  checkoutBranchName.value = name;
+}
+
+function beginBranchCreation(sha: string) {
+  if (busy.value || fetching.value || loading.value) {
+    return;
+  }
+  busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
+  branchToCreate.value = sha;
+}
+
+function branchCreated(result: GitCreateBranchResult) {
+  if (result.checkout) {
+    checkedOut(result.checkout);
+  }
+}
+
+function closeBranchCreation() {
+  branchToCreate.value = undefined;
+  busy.value = false;
+}
+
+function beginReplay(operation: GitReplayOperation, commits: GitCommit[]) {
+  if (busy.value || fetching.value || loading.value) {
+    return;
+  }
+  busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
+  replaySelection.value = { operation, commits };
+}
+
+function replayApplied(result: GitReplayResult) {
+  if (result.committed) {
+    amend.value = false;
+    selectCommit(result.head);
+  }
+}
+
+function closeReplay() {
+  replaySelection.value = undefined;
+  busy.value = false;
+}
+
+function beginReset(sha: string) {
+  if (busy.value || fetching.value || loading.value) {
+    return;
+  }
+  busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
+  resetTarget.value = sha;
+}
+
+function headReset(head: string) {
+  amend.value = false;
+  selectCommit(head);
+}
+
+function closeReset() {
+  resetTarget.value = undefined;
+  busy.value = false;
 }
 
 function beginBranchDeletion(branch: string) {
@@ -409,7 +499,7 @@ function beginBranchDeletion(branch: string) {
   branchToDelete.value = branch;
 }
 
-function branchDeleted() {
+function referencesChanged() {
   overviewError.value = '';
   void refreshMetadata();
   historyRefreshKey.value++;
@@ -420,8 +510,31 @@ function closeBranchDeletion() {
   busy.value = false;
 }
 
+function beginBranchPush(branch: string) {
+  if (busy.value || fetching.value || loading.value) {
+    return;
+  }
+  busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
+  branchToPush.value = branch;
+}
+
+function closeBranchPush() {
+  branchToPush.value = undefined;
+  busy.value = false;
+}
+
 function executeCheckout(input: GitCheckoutInput) {
-  return repo.checkoutDetached(input);
+  return checkoutBranchName.value
+    ? repo.checkoutBranch({ ...input, branch: checkoutBranchName.value })
+    : repo.checkoutDetached(input);
+}
+
+function refreshAfterHeadOperation() {
+  // A failed batch may already have moved HEAD; never reuse an old amend mode after a write.
+  amend.value = false;
+  return refresh();
 }
 
 function checkedOut(result: GitCheckoutResult) {
@@ -432,6 +545,7 @@ function checkedOut(result: GitCheckoutResult) {
 
 function closeCheckout() {
   checkoutTarget.value = undefined;
+  checkoutBranchName.value = undefined;
   busy.value = false;
 }
 
@@ -487,6 +601,8 @@ onBeforeUnmount(() => {
         @back="emit('back')"
         @select-commit="selectCommit"
         @delete-branch="beginBranchDeletion"
+        @push-branch="beginBranchPush"
+        @checkout-branch="beginBranchCheckout"
         @fetch="fetchRemote"
       />
     </template>
@@ -503,6 +619,11 @@ onBeforeUnmount(() => {
         @checkout="beginCheckout"
         @open-worktree="emit('openRepository', $event)"
         @delete-branch="beginBranchDeletion"
+        @push-branch="beginBranchPush"
+        @checkout-branch="beginBranchCheckout"
+        @create-branch="beginBranchCreation"
+        @replay="beginReplay"
+        @reset="beginReset"
       />
       <git-local-changes-view
         v-show="view === GitView.localChanges"
@@ -532,16 +653,47 @@ onBeforeUnmount(() => {
   <branch-delete-dialog
     v-if="branchToDelete"
     :branch="branchToDelete"
-    @deleted="branchDeleted"
+    @deleted="referencesChanged"
     @close="closeBranchDeletion"
+  />
+  <branch-push-dialog
+    v-if="branchToPush"
+    :branch="branchToPush"
+    :remotes="overview?.remotes ?? []"
+    @changed="referencesChanged"
+    @close="closeBranchPush"
   />
   <git-checkout-dialog
     v-if="checkoutTarget"
     :target="checkoutTarget"
+    :branch="checkoutBranchName"
     :execute="executeCheckout"
     @checked-out="checkedOut"
-    @changed="refresh"
+    @changed="refreshAfterHeadOperation"
     @close="closeCheckout"
+  />
+  <branch-create-dialog
+    v-if="branchToCreate"
+    :target="branchToCreate"
+    @created="branchCreated"
+    @changed="refreshAfterHeadOperation"
+    @close="closeBranchCreation"
+  />
+  <commit-replay-dialog
+    v-if="replaySelection"
+    :operation="replaySelection.operation"
+    :commits="replaySelection.commits"
+    @applied="replayApplied"
+    @changed="refreshAfterHeadOperation"
+    @close="closeReplay"
+  />
+  <commit-reset-dialog
+    v-if="resetTarget"
+    :target="resetTarget"
+    :branch="status.branch"
+    @reset="headReset"
+    @changed="refreshAfterHeadOperation"
+    @close="closeReset"
   />
 </template>
 

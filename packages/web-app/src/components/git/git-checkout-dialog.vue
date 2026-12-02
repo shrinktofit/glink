@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import {
   GitCheckoutIssue,
   type GitCheckoutInput,
@@ -16,6 +16,7 @@ const { t } = useI18n();
 const props = defineProps<{
   target: string;
   execute: (input: GitCheckoutInput) => Promise<GitCheckoutResult>;
+  branch?: string;
 }>();
 const emit = defineEmits<{ close: []; changed: []; checkedOut: [result: GitCheckoutResult] }>();
 const repo = inject(gitRepoServiceKey)!;
@@ -29,6 +30,12 @@ const loading = ref(false);
 const working = ref(false);
 let controller: AbortController | undefined;
 const lifecycle = new AbortController();
+
+watch(() => !!plan.value?.backupBranch || !!error.value || !!branchError.value, (needsInput) => {
+  if (needsInput) {
+    dialog.value!.showModal();
+  }
+}, { flush: 'post' });
 
 async function prepare() {
   controller?.abort();
@@ -111,7 +118,6 @@ async function confirmCheckout() {
 }
 
 onMounted(() => {
-  dialog.value!.showModal();
   void prepare();
 });
 onUnmounted(() => {
@@ -132,7 +138,8 @@ onUnmounted(() => {
       <header class="heading">
         <h2 id="checkout-title">
           {{ error ? t('checkout.failed')
-            : plan?.backupBranch ? t('checkout.backupTitle') : t('checkout.title') }}
+            : plan?.backupBranch ? t('checkout.backupTitle')
+              : branch ? t('historyActions.checkoutBranch', { branch }) : t('checkout.title') }}
         </h2>
         <div
           class="revisions"

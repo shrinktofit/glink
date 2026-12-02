@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { computed, inject, onWatcherCleanup, ref, watch } from 'vue';
-import { commitGraphLimit, type GitCommit, type GitWorktree } from '@glink/protocol/git';
+import {
+  commitGraphLimit,
+  GitReplayOperation,
+  type GitCommit,
+  type GitWorktree,
+} from '@glink/protocol/git';
 import type { GitReferenceLabel } from './git-navigation.js';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import GitCommitContextMenu from './git-commit-context-menu.vue';
@@ -32,6 +37,11 @@ const emit = defineEmits<{
   checkout: [sha: string];
   openWorktree: [path: string];
   deleteBranch: [branch: string];
+  pushBranch: [branch: string];
+  checkoutBranch: [branch: string];
+  createBranch: [sha: string];
+  replay: [operation: GitReplayOperation, commits: GitCommit[]];
+  reset: [sha: string];
 }>();
 const context = ref<{ sha: string; x: number; y: number }>();
 const contextBranches = computed(() => props.references
@@ -43,6 +53,57 @@ const contextBranches = computed(() => props.references
 function deleteBranch(branch: string) {
   context.value = undefined;
   emit('deleteBranch', branch);
+}
+
+function pushBranch(branch: string) {
+  context.value = undefined;
+  emit('pushBranch', branch);
+}
+
+function checkoutBranch(branch: string) {
+  context.value = undefined;
+  emit('checkoutBranch', branch);
+}
+
+function createBranch() {
+  const sha = context.value!.sha;
+  context.value = undefined;
+  emit('createBranch', sha);
+}
+
+function reset() {
+  const sha = context.value!.sha;
+  context.value = undefined;
+  emit('reset', sha);
+}
+
+function replay(operation: GitReplayOperation) {
+  const chosen = commits.value.filter((commit) => selected.value.includes(commit.sha));
+  context.value = undefined;
+  if (operation === GitReplayOperation.cherryPick) {
+    chosen.reverse();
+  }
+  emit('replay', operation, chosen);
+}
+
+function doubleClickReference(reference: GitReferenceLabel, event: MouseEvent) {
+  if (!reference.ref.startsWith('refs/heads/')) {
+    return;
+  }
+  const branch = reference.ref.slice('refs/heads/'.length);
+  if (props.checkoutDisabled || branch === props.branch
+    || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  checkoutBranch(branch);
+}
+
+function doubleClickCommit(commit: GitCommit, event: MouseEvent) {
+  const branches = props.references.filter((reference) =>
+    reference.sha === commit.sha && reference.ref.startsWith('refs/heads/'));
+  if (branches.length === 1) {
+    doubleClickReference(branches[0], event);
+  }
 }
 
 function openWorktree(path: string) {
@@ -282,6 +343,7 @@ const graph = computed(() => {
             :aria-current="head === row.commit.sha ? 'true' : undefined"
             tabindex="0"
             @click="selectCommit(row.commit, $event)"
+            @dblclick.prevent="doubleClickCommit(row.commit, $event)"
             @contextmenu.prevent="openContextMenu($event, row.commit)"
             @keydown.enter.prevent="selectCommit(row.commit, $event)"
             @keydown.space.prevent="selectCommit(row.commit, $event)"
@@ -323,6 +385,7 @@ const graph = computed(() => {
                 :key="reference.ref"
                 class="reference"
                 :class="{ current: reference.current }"
+                @dblclick.stop.prevent="doubleClickReference(reference, $event)"
               >{{ reference.current ? '✓ ' : '' }}{{ reference.name }}</span>
               <span class="commit-subject"><template
                 v-if="row.pullRequest && pullRequestLinks[row.pullRequest.id]"
@@ -331,6 +394,7 @@ const graph = computed(() => {
                 target="_blank"
                 rel="noopener noreferrer"
                 @click.stop
+                @dblclick.stop
                 @contextmenu.stop
                 @keydown.enter.stop
                 @keydown.space.stop
@@ -365,10 +429,17 @@ const graph = computed(() => {
       :branches="contextBranches"
       :worktrees="worktrees"
       :branch-actions-disabled="checkoutDisabled"
+      :selected-count="selected.length"
+      :current-branch="branch"
       @close="context = undefined"
       @checkout="checkoutCommit"
       @open-worktree="openWorktree"
       @delete-branch="deleteBranch"
+      @push-branch="pushBranch"
+      @checkout-branch="checkoutBranch"
+      @create-branch="createBranch"
+      @replay="replay"
+      @reset="reset"
     />
   </section>
 </template>
