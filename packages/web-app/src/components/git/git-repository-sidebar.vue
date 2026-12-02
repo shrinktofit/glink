@@ -49,7 +49,8 @@ const filter = ref('');
 const name = computed(() => props.repoPath.split(/[\\/]/).at(-1));
 const query = computed(() => filter.value.toLocaleLowerCase());
 enum SidebarSection {
-  worktrees = 'worktrees',
+  // Reset only this group's previously collapsed default; retain other saved sections.
+  worktrees = 'worktrees-v2',
   branches = 'branches',
   remotes = 'remotes',
   tags = 'tags',
@@ -66,7 +67,7 @@ const { isExpanded, setExpanded } = useExpansionState(
     ...(props.overview?.remotes.map((remote) => `remote:${remote.name}`) ?? []),
   ],
   () => props.overview !== undefined,
-  false,
+  (id) => id === SidebarSection.worktrees,
 );
 
 function rememberExpansion(id: string, event: Event) {

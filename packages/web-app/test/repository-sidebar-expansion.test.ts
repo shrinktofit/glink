@@ -56,12 +56,59 @@ async function setOpen(wrapper: VueWrapper, label: string, open: boolean) {
 }
 
 describe('Repository sidebar expansion remembered locally per worktree', () => {
-  it('starts every section and individual remote collapsed without saved preferences', () => {
+  it('starts worktrees expanded and keeps other groups collapsed', () => {
     /// @case A worktree sidebar opens for the first time.
-    /// @expect All six groups and both remote groups start collapsed.
+    /// @expect Worktrees is expanded; the other five groups and both remotes are collapsed.
     const wrapper = openSidebar(repository);
     expect(wrapper.findAll('details')).toHaveLength(8);
-    expect(wrapper.findAll('details[open]')).toHaveLength(0);
+    expect(section(wrapper, 'Worktrees').attributes('open')).toBeDefined();
+    expect(wrapper.findAll('details[open]')).toHaveLength(1);
+  });
+
+  it('remembers a manual worktree collapse after reopening the sidebar', async () => {
+    /// @case The user collapses the worktree group that starts expanded.
+    /// @expect A fresh store restores the manual collapse instead of forcing the default.
+    const wrapper = openSidebar(repository);
+    await setOpen(wrapper, 'Worktrees', false);
+    wrapper.unmount();
+    const restored = openSidebar(repository);
+    expect(section(restored, 'Worktrees').attributes('open')).toBeUndefined();
+  });
+
+  it('resets the old worktree default once without losing other section preferences', async () => {
+    /// @case Saved state from the previous release contains the erroneous collapsed default.
+    /// @expect Reset only Worktrees once, retain all other sections, then remember manual changes.
+    localStorage.setItem('glink.expansion-state.v1', JSON.stringify([{
+      key: JSON.stringify(['repository-sidebar', repoPath]),
+      state: {
+        'worktrees': false,
+        'branches': true,
+        'remotes': false,
+        'tags': true,
+        'stashes': false,
+        'submodules': false,
+        'remote:origin': true,
+      },
+    }]));
+    const wrapper = openSidebar(repository);
+    expect(section(wrapper, 'Worktrees').attributes('open')).toBeDefined();
+    for (const label of ['Branches', 'Tags', 'origin']) {
+      expect(section(wrapper, label).attributes('open')).toBeDefined();
+    }
+    for (const label of [
+      'Remotes',
+      'Stashes',
+      'Submodules',
+      'upstream',
+    ]) {
+      expect(section(wrapper, label).attributes('open')).toBeUndefined();
+    }
+    await setOpen(wrapper, 'Worktrees', false);
+    wrapper.unmount();
+    const restored = openSidebar(repository);
+    expect(section(restored, 'Worktrees').attributes('open')).toBeUndefined();
+    expect(section(restored, 'Branches').attributes('open')).toBeDefined();
+    expect(section(restored, 'origin').attributes('open')).toBeDefined();
   });
 
   it('restores groups and individual remotes after recreating the app store', async () => {

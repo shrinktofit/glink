@@ -1,4 +1,4 @@
-import { shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
+import { shallowRef, toValue, watch, type MaybeRef, type MaybeRefOrGetter } from 'vue';
 import { equalExpansionState, type ExpansionState } from './expansion-state.js';
 import { useExpansionStateStore } from './expansion-state-store.js';
 
@@ -7,14 +7,19 @@ export function useExpansionState(
   key: MaybeRefOrGetter<string | undefined>,
   nodeIds: MaybeRefOrGetter<readonly string[]>,
   ready: MaybeRefOrGetter<boolean>,
-  defaultExpanded: MaybeRefOrGetter<boolean> = true,
+  defaultExpanded: MaybeRef<boolean> | ((id: string) => boolean) = true,
 ) {
   const state = shallowRef<ExpansionState>({});
   let previousKey: string | undefined;
   let cache: ReturnType<typeof useExpansionStateStore> | undefined;
 
   function isExpanded(id: string) {
-    return Object.hasOwn(state.value, id) ? state.value[id] : toValue(defaultExpanded);
+    if (Object.hasOwn(state.value, id)) {
+      return state.value[id];
+    }
+    return typeof defaultExpanded === 'function'
+      ? defaultExpanded(id)
+      : toValue(defaultExpanded);
   }
 
   watch([
