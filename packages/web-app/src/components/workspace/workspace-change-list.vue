@@ -49,6 +49,18 @@ const count = computed(() => groups.value.reduce((sum, group) => sum + group.fil
 const filters = useChangeListFilterStore();
 const testFileCount = computed(() => groups.value.reduce((sum, group) => sum
   + group.files.filter((file) => isTestRelatedFile(file.path)).length, 0));
+const testTargets = computed(() => groups.value.filter((group) => !group.error)
+  .map((group) => ({
+    projectId: group.project.id,
+    scope: GitIndexScope.paths as const,
+    paths: group.files.filter((file) =>
+      isTestRelatedFile(file.path) && !file.stageBlockedReason).map((file) => file.path),
+  }))
+  .filter((target) => target.paths.length > 0));
+const stageableTestCount = computed(() => testTargets.value.reduce((sum, target) =>
+  sum + target.paths.length, 0));
+const canStageTests = computed(() => !props.staged && !props.busy && !props.loading
+  && !props.pendingIndex.length && testTargets.value.length > 0);
 const itemFilter = computed(() => !props.staged && filters.hideTests
   ? (file: GitFileChange) => !isTestRelatedFile(file.path)
   : undefined);
@@ -58,6 +70,12 @@ const visibleGroups = computed(() => groups.value.filter((group) => !!group.erro
 function changeIndex(projectId: string, file: GitFileChange) {
   if (!props.busy && !props.loading && (props.staged || !file.stageBlockedReason)) {
     emit('index', [{ projectId, scope: GitIndexScope.file, path: file.path }]);
+  }
+}
+
+function stageTests() {
+  if (canStageTests.value) {
+    emit('index', testTargets.value);
   }
 }
 
@@ -152,6 +170,9 @@ function pendingPaths(projectId: string) {
         v-if="!staged"
         v-model="filters.hideTests"
         :count="testFileCount"
+        :stage-count="stageableTestCount"
+        :stage-disabled="!canStageTests"
+        @stage="stageTests"
       />
     </header>
     <div class="groups">

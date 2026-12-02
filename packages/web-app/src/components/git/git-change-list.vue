@@ -31,8 +31,12 @@ const action = computed(() => props.staged ? GitIndexAction.unstage : GitIndexAc
 const repo = inject(gitRepoServiceKey)!;
 provide(fileTreeSelectionScopeKey, props.selection);
 const filters = useChangeListFilterStore();
-const testFileCount = computed(() => props.items.filter((file) =>
-  isTestRelatedFile(file.path)).length);
+const testFiles = computed(() => props.items.filter((file) => isTestRelatedFile(file.path)));
+const testFileCount = computed(() => testFiles.value.length);
+const stageableTestFiles = computed(() =>
+  testFiles.value.filter((file) => !file.stageBlockedReason));
+const canStageTests = computed(() => !props.staged && props.ready && !props.busy && !props.loading
+  && !props.pendingPaths.length && stageableTestFiles.value.length > 0);
 const itemFilter = computed(() => !props.staged && filters.hideTests
   ? (file: GitFileChange) => !isTestRelatedFile(file.path)
   : undefined);
@@ -40,6 +44,15 @@ const itemFilter = computed(() => !props.staged && filters.hideTests
 function changeIndex(file: GitFileChange) {
   if (!props.busy && !props.loading && (props.staged || !file.stageBlockedReason)) {
     emit('changeIndex', { scope: GitIndexScope.file, path: file.path }, action.value);
+  }
+}
+
+function stageTests() {
+  if (canStageTests.value) {
+    emit('changeIndex', {
+      scope: GitIndexScope.paths,
+      paths: stageableTestFiles.value.map((file) => file.path),
+    }, GitIndexAction.stage);
   }
 }
 </script>
@@ -58,6 +71,9 @@ function changeIndex(file: GitFileChange) {
         v-if="!staged"
         v-model="filters.hideTests"
         :count="testFileCount"
+        :stage-count="stageableTestFiles.length"
+        :stage-disabled="!canStageTests"
+        @stage="stageTests"
       />
     </header>
     <div class="tree-scroll">

@@ -68,7 +68,9 @@ describe('Hide tests in local change lists', () => {
     const { wrapper } = openRepositoryList();
     const toggle = wrapper.get('header button[aria-label="Hide test files"]');
     expect(toggle.find('svg').exists()).toBe(true);
+    expect(toggle.text()).toBe('');
     await toggle.trigger('click');
+    expect(toggle.text()).toBe('3');
     expect(toggle.attributes('aria-pressed')).toBe('true');
     expect(wrapper.find('[role="treeitem"][title="src/main.ts"]').exists()).toBe(true);
     expect(wrapper.find('[role="treeitem"][title="src/main.test.ts"]').exists()).toBe(false);
@@ -77,7 +79,49 @@ describe('Hide tests in local change lists', () => {
     expect(wrapper.get('header small').text()).toBe(String(files.length));
     expect(wrapper.emitted('changeIndex')).toBeUndefined();
     await toggle.trigger('click');
+    expect(toggle.text()).toBe('');
     expect(wrapper.find('[role="treeitem"][title="src/main.test.ts"]').exists()).toBe(true);
+  });
+
+  it('stages only eligible test files from the toggle context menu', async () => {
+    /// @case Tests include one blocked pointer, generated code, and ordinary source files.
+    /// @expect Stage only eligible tests in one batch, without changing the hide preference.
+    const { wrapper } = openRepositoryList(false, createPinia(), [
+      ...files,
+      {
+        path: 'tests/blocked',
+        type: GitDiffType.modified,
+        stageBlockedReason: 'Dirty submodule',
+      },
+    ]);
+    const toggle = wrapper.get('header button[aria-label="Hide test files"]');
+    await toggle.trigger('contextmenu');
+    expect(wrapper.get('[role="menuitem"]').text()).toBe('Stage 3 test files');
+    await wrapper.get('[role="menuitem"]').trigger('click');
+    expect(wrapper.emitted('changeIndex')).toEqual([[{
+      scope: 'paths',
+      paths: ['src/main.test.ts', 'tests/nested/helper.ts', '__fixtures__/data.json'],
+    },
+    'stage']]);
+    expect(toggle.attributes('aria-pressed')).toBe('false');
+    await wrapper.setProps({ pendingPaths: ['src/main.test.ts'] });
+    await toggle.trigger('contextmenu');
+    expect(wrapper.get<HTMLButtonElement>('[role="menuitem"]').element.disabled).toBe(true);
+    await wrapper.get('[role="menuitem"]').trigger('click');
+    expect(wrapper.emitted('changeIndex')).toHaveLength(1);
+  });
+
+  it('keeps zero-test staging disabled and omits the zero badge', async () => {
+    /// @case Filtering is enabled for a list containing no test-related files.
+    /// @expect Keep the icon without a zero count and never send a test staging request.
+    const { wrapper } = openRepositoryList(false, createPinia(), [files[0]]);
+    const toggle = wrapper.get('header button[aria-label="Hide test files"]');
+    await toggle.trigger('click');
+    expect(toggle.text()).toBe('');
+    await toggle.trigger('contextmenu');
+    expect(wrapper.get<HTMLButtonElement>('[role="menuitem"]').element.disabled).toBe(true);
+    await wrapper.get('[role="menuitem"]').trigger('click');
+    expect(wrapper.emitted('changeIndex')).toBeUndefined();
   });
 
   it('preserves hidden folder state and prunes hidden multiselection', async () => {
@@ -192,5 +236,23 @@ describe('Hide tests in local change lists', () => {
     await wrapper.get('.group h3').trigger('contextmenu');
     await wrapper.get('[role="menuitem"]').trigger('click');
     expect(wrapper.emitted('index')).toEqual([[[{ projectId: 'alpha', scope: 'worktree' }]]]);
+    await wrapper.get('header button[aria-label="Hide test files"]').trigger('contextmenu');
+    expect(wrapper.get('[role="menuitem"]').text()).toBe('Stage 4 test files');
+    await wrapper.get('[role="menuitem"]').trigger('click');
+    expect(wrapper.emitted('index')![1]).toEqual([[
+      {
+        projectId: 'alpha',
+        scope: 'paths',
+        paths: ['src/main.test.ts', 'tests/nested/helper.ts', '__fixtures__/data.json'],
+      },
+      { projectId: 'beta', scope: 'paths', paths: ['src/main.test.ts'] },
+    ]]);
+    await wrapper.setProps({ projectIds: ['beta'] });
+    await wrapper.get('header button[aria-label="Hide test files"]').trigger('contextmenu');
+    expect(wrapper.get('[role="menuitem"]').text()).toBe('Stage 1 test file');
+    await wrapper.get('[role="menuitem"]').trigger('click');
+    expect(wrapper.emitted('index')![2]).toEqual([[
+      { projectId: 'beta', scope: 'paths', paths: ['src/main.test.ts'] },
+    ]]);
   });
 });

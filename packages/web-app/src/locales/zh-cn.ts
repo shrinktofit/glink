@@ -122,6 +122,7 @@ export default {
     unstageAll: '取消所有暂存',
     hideTestFiles: '隐藏测试文件',
     showHiddenTestFiles: '显示 {count} 个已隐藏的测试文件',
+    stageTestFiles: '暂存 {count} 个测试文件',
     testFilesHidden: '测试文件已隐藏',
     noStaged: '没有已暂存的修改',
     noUnstaged: '没有未暂存的修改',

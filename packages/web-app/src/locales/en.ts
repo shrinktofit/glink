@@ -122,6 +122,7 @@ export default {
     unstageAll: 'Unstage all',
     hideTestFiles: 'Hide test files',
     showHiddenTestFiles: 'Show {count} hidden test file | Show {count} hidden test files',
+    stageTestFiles: 'Stage {count} test file | Stage {count} test files',
     testFilesHidden: 'Test files are hidden',
     noStaged: 'No staged changes',
     noUnstaged: 'No unstaged changes',
