@@ -20,7 +20,6 @@ import './styles/command-menu.less';
 import { appKey } from './app-context.js';
 import { createGlinkRouter } from './router.js';
 import { WorkspaceService } from './workspace/workspace-service.js';
-import { useWorkspaceCommitFilterStore } from './ui-state/workspace-commit-filter-store.js';
 import { useRecentEntriesStore } from './ui-state/recent-entries-store.js';
 
 export class App {
@@ -45,7 +44,6 @@ export class App {
     const catalog = await this.workspaceService.catalog(signal);
     if (!signal?.aborted) {
       this.catalog.value = catalog;
-      this._commitFilter.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
       this._recentEntries.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
     }
   }
@@ -62,9 +60,8 @@ export class App {
     this.vueApp = createApp(GlinkApp);
     const pinia = createPinia();
     this.vueApp.use(pinia);
-    this._commitFilter = useWorkspaceCommitFilterStore(pinia);
+    localStorage.removeItem('glink.workspace-commit-filter.v1');
     this._recentEntries = useRecentEntriesStore(pinia);
-    this._commitFilter.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
     this._recentEntries.pruneWorkspaces(catalog.workspaces.map((workspace) => workspace.id));
     const i18n = createGlinkI18n();
     this.vueApp.use(i18n);
@@ -77,6 +74,5 @@ export class App {
     this.vueApp.provide(appKey, this);
   }
 
-  private readonly _commitFilter: ReturnType<typeof useWorkspaceCommitFilterStore>;
   private readonly _recentEntries: ReturnType<typeof useRecentEntriesStore>;
 }

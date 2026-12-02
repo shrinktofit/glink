@@ -848,8 +848,11 @@ onUnmounted(() => {
               ref="commit-form"
               :workspace="workspace"
               :statuses="statuses"
+              :selected="selectedProjectIds"
               :busy="busy"
               :loading="loading || !statusesReady"
+              :result="result"
+              :error="error"
               @submit="commit"
             />
           </div>

@@ -1,96 +1,100 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { computed, ref, watch } from 'vue';
-import type { WorkspaceDocument, WorkspaceProjectStatus } from '@glink/protocol/workspace';
-import { useWorkspaceCommitFilterStore } from '../../ui-state/workspace-commit-filter-store.js';
+import { VMenu } from 'vuetify/components/VMenu';
+import { VList } from 'vuetify/components/VList';
+import { VTooltip } from 'vuetify/components/VTooltip';
+import type {
+  WorkspaceCommitResult,
+  WorkspaceDocument,
+  WorkspaceProjectStatus,
+} from '@glink/protocol/workspace';
+import WorkspaceCommitDialog from './workspace-commit-dialog.vue';
+import { canCommitCandidate, workspaceCommitCandidates } from './workspace-commit.ts';
 
 const { t } = useI18n();
 const props = defineProps<{
   workspace: WorkspaceDocument;
   statuses: WorkspaceProjectStatus[];
+  selected: readonly string[];
   busy: boolean;
   loading: boolean;
+  result?: WorkspaceCommitResult;
+  error?: string;
 }>();
 const emit = defineEmits<{ submit: [projectIds: string[], message: string, amend: boolean] }>();
-const filter = useWorkspaceCommitFilterStore();
-const projectIds = computed(() => props.workspace.projects.map((project) => project.id));
-const enabledProjects = computed(() =>
-  props.workspace.projects.filter((project) => project.enabled),
-);
-const enabledIds = computed(() => enabledProjects.value.map((project) => project.id));
-const selected = computed({
-  get() {
-    const excluded = new Set(filter.excluded[props.workspace.id] ?? []);
-    return enabledIds.value.filter((id) => !excluded.has(id));
-  },
-  set(ids: string[]) {
-    const included = new Set(ids);
-    const excluded = new Set(filter.excluded[props.workspace.id] ?? []);
-    for (const id of enabledIds.value) {
-      if (included.has(id)) {
-        excluded.delete(id);
-      } else {
-        excluded.add(id);
-      }
-    }
-    filter.excludeProjects(props.workspace.id, projectIds.value.filter((id) => excluded.has(id)));
-  },
-});
 const message = ref('');
 const description = ref('');
-const showFilter = ref(false);
 const amend = ref(false);
-watch(enabledIds, (ids) => {
-  if (!ids.length) {
-    showFilter.value = false;
+const menu = ref(false);
+const confirmation = ref<{ ids: string[]; message: string }>();
+const submitted = ref(false);
+const fullMessage = computed(() => message.value.trim()
+  + (description.value.trim() ? `\n\n${description.value.trim()}` : ''));
+const projects = computed(() => props.workspace.projects.filter((project) =>
+  props.selected.includes(project.id)));
+
+function candidatesFor(ids: readonly string[], isAmend: boolean, text: string) {
+  return workspaceCommitCandidates(
+    props.workspace.projects.filter((project) => ids.includes(project.id)),
+    props.statuses,
+    isAmend,
+    text,
+    t('workspace.waitingStatus'),
+    t('workspace.disabled'),
+  );
+}
+
+const candidates = computed(() => candidatesFor(props.selected, amend.value, fullMessage.value));
+const eligible = computed(() => candidates.value.filter(canCommitCandidate));
+const amendBlockedReason = computed(() => {
+  if (projects.value.length !== 1) {
+    return t('workspace.amendOneProject');
   }
+  return candidatesFor(props.selected, true, fullMessage.value)[0]?.blockedReason;
 });
-watch(
-  [() => props.workspace.id, projectIds],
-  ([workspaceId, ids]) => filter.pruneProjects(workspaceId, ids),
-  { immediate: true },
-);
-const eligible = computed(() =>
-  props.statuses.filter(
-    (status) => selected.value.includes(status.projectId) && status.staged.length,
-  ),
-);
-const projectAmendBlockedReason = computed(() => {
-  for (const id of selected.value) {
-    const status = props.statuses.find((item) => item.projectId === id);
-    const project = props.workspace.projects.find((item) => item.id === id)!;
-    if (!status || status.error || !status.head
-      || status.baselineCommit !== project.baseline?.commit) {
-      return t('workspace.projectWaitingStatus', { name: project.name });
-    }
-    if (status.amendBlockedReason) {
-      return `${project.name}: ${status.amendBlockedReason}`;
-    }
+const blockedReason = computed(() => props.loading
+  ? t('workspace.refreshingStatus')
+  : amend.value
+    ? amendBlockedReason.value
+    : projects.value.length === 1 ? candidates.value[0]?.blockedReason : undefined);
+const label = computed(() => amend.value
+  ? t('git.amend')
+  : eligible.value.length > 1
+    ? t('workspace.commitCount', { count: eligible.value.length })
+    : t('git.commit'));
+const canSubmit = computed(() => !props.busy && !props.loading && !!message.value.trim()
+  && !blockedReason.value && eligible.value.length > 0);
+const confirmationCandidates = computed(() => {
+  if (!confirmation.value) {
+    return [];
   }
-  return undefined;
+  const completed = new Set(submitted.value
+    ? props.result?.committed.map((entry) => entry.projectId)
+    : []);
+  return candidatesFor(confirmation.value.ids, false, confirmation.value.message)
+    .map((candidate) => ({ ...candidate, completed: completed.has(candidate.id) }));
 });
-const amendSelectionBlockedReason = computed(() =>
-  selected.value.length === 1 ? undefined : t('workspace.amendOneProject'),
-);
-const amendBlockedReason = computed(() =>
-  amendSelectionBlockedReason.value ?? projectAmendBlockedReason.value,
-);
-const commitBlockedReason = computed(() =>
-  eligible.value.find((status) => status.commitBlockedReason)?.commitBlockedReason,
-);
-const canSubmit = computed(() =>
-  !props.busy && !props.loading && !!message.value.trim()
-  && (amend.value
-    ? !amendBlockedReason.value
-    : !!eligible.value.length && !commitBlockedReason.value),
-);
-watch(amendBlockedReason, (reason) => {
-  if (reason) {
-    amend.value = false;
+const submissionError = computed(() => {
+  if (!submitted.value) {
+    return undefined;
   }
+  const failed = props.result?.failed;
+  return failed
+    ? `${props.workspace.projects.find((project) => project.id === failed.projectId)?.name}: ${failed.error}`
+    : props.error;
 });
+
+function chooseMode(isAmend: boolean) {
+  if (props.busy || (isAmend && amendBlockedReason.value)) {
+    return;
+  }
+  amend.value = isAmend;
+  menu.value = false;
+}
+
 watch(amend, (enabled) => {
-  const previous = props.statuses.find((status) => status.projectId === selected.value[0]);
+  const previous = props.statuses.find((status) => status.projectId === props.selected[0]);
   if (enabled && !message.value && previous?.headMessage) {
     const [first, ...rest] = previous.headMessage.split('\n');
     message.value = first;
@@ -102,22 +106,38 @@ function submit() {
   if (!canSubmit.value) {
     return;
   }
-  emit(
-    'submit',
-    selected.value,
-    message.value.trim() + (description.value.trim() ? `\n\n${description.value.trim()}` : ''),
-    amend.value,
-  );
+  if (projects.value.length > 1) {
+    submitted.value = false;
+    confirmation.value = { ids: [...props.selected], message: fullMessage.value };
+    return;
+  }
+  emit('submit', eligible.value.map((candidate) => candidate.id), fullMessage.value, amend.value);
+}
+
+function confirm(ids: string[]) {
+  if (props.busy || props.loading || !confirmation.value || !ids.length) {
+    return;
+  }
+  const available = new Set(confirmationCandidates.value.filter(canCommitCandidate)
+    .map((candidate) => candidate.id));
+  if (!ids.every((id) => available.has(id))) {
+    return;
+  }
+  submitted.value = true;
+  emit('submit', ids, confirmation.value.message, false);
 }
 
 function clear() {
   message.value = '';
   description.value = '';
   amend.value = false;
+  confirmation.value = undefined;
+  submitted.value = false;
 }
 
 defineExpose({ clear });
 </script>
+
 <template>
   <form
     class="workspace-commit"
@@ -136,111 +156,118 @@ defineExpose({ clear });
       :disabled="busy"
       rows="2"
       @keydown.ctrl.enter.prevent="submit"
+      @keydown.meta.enter.prevent="submit"
     />
     <div class="ws-actions">
-      <div class="filter">
-        <button
-          type="button"
-          class="ws-button"
-          :disabled="busy || !enabledProjects.length"
-          :aria-expanded="showFilter"
-          @click="showFilter = !showFilter"
+      <div class="submit-split">
+        <v-tooltip
+          :text="blockedReason"
+          :disabled="!blockedReason"
+          location="top"
         >
-          {{ t('workspace.projects') }} · {{ selected.length }}/{{ enabledProjects.length }} ▾
-        </button>
-        <div
-          v-if="showFilter"
-          class="filter-popover ws-panel"
+          <template #activator="{ props: tooltipProps }">
+            <span
+              v-bind="tooltipProps"
+              class="submit-target"
+            >
+              <button
+                type="submit"
+                class="ws-button primary submit-main"
+                :disabled="!canSubmit"
+              >{{ busy ? t('workspace.committing') : label }}</button>
+            </span>
+          </template>
+        </v-tooltip>
+        <v-menu
+          v-model="menu"
+          location="top end"
+          :transition="false"
+          content-class="command-menu-overlay"
         >
-          <label
-            v-for="project in enabledProjects"
-            :key="project.id"
-            class="ws-check"
-          ><input
-            v-model="selected"
-            type="checkbox"
-            :value="project.id"
-            :disabled="busy"
-          >{{
-            project.name
-          }}<small class="muted">{{ t('workspace.stagedCount', {
-            count: statuses.find((status) => status.projectId === project.id)?.staged.length ?? 0,
-          }) }}</small></label>
-        </div>
-      </div>
-      <v-tooltip
-        :text="loading ? t('workspace.refreshingStatus') : amendBlockedReason"
-        :disabled="!loading && !amendBlockedReason"
-        location="top"
-      >
-        <template #activator="{ props: tooltipProps }">
-          <label
-            v-bind="tooltipProps"
-            class="ws-check amend-option"
+          <template #activator="{ props: menuProps }">
+            <button
+              v-bind="menuProps"
+              type="button"
+              class="ws-button primary mode-toggle"
+              :aria-label="t('workspace.commitMode')"
+              :disabled="busy"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="m4.5 9.5 3.5-3 3.5 3"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+              </svg>
+            </button>
+          </template>
+          <v-list
+            class="command-menu"
+            role="menu"
+            :aria-label="t('workspace.commitMode')"
           >
-            <input
-              v-model="amend"
-              type="checkbox"
-              :disabled="busy || loading || !!amendBlockedReason"
-            >{{ t('git.amend') }}
-          </label>
-        </template>
-      </v-tooltip>
-      <span class="scope muted">{{
-        amend ? t('workspace.toAmend') : t('workspace.toCommit', { count: eligible.length })
-      }}</span><button
-        class="ws-button primary"
-        :disabled="!canSubmit"
-        :title="amend ? amendBlockedReason : commitBlockedReason"
-      >
-        {{ busy ? t('workspace.committing')
-          : amend ? t('workspace.amendCommit') : t('workspace.commitWorkspace') }}
-      </button>
+            <button
+              type="button"
+              role="menuitemradio"
+              :aria-checked="!amend"
+              @click="chooseMode(false)"
+            >
+              {{ t('git.commit') }}
+            </button>
+            <v-tooltip
+              :text="amendBlockedReason"
+              :disabled="!amendBlockedReason"
+              location="top"
+            >
+              <template #activator="{ props: tooltipProps }">
+                <span
+                  v-bind="tooltipProps"
+                  class="mode-reason"
+                  :data-reason="amendBlockedReason"
+                >
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    :aria-checked="amend"
+                    :disabled="loading || !!amendBlockedReason"
+                    @click="chooseMode(true)"
+                  >{{ t('git.amend') }}</button>
+                </span>
+              </template>
+            </v-tooltip>
+          </v-list>
+        </v-menu>
+      </div>
     </div>
   </form>
+  <workspace-commit-dialog
+    v-if="confirmation"
+    :candidates="confirmationCandidates"
+    :busy="busy"
+    :loading="loading"
+    :error="submissionError"
+    @close="confirmation = undefined"
+    @confirm="confirm"
+  />
 </template>
+
 <style scoped lang="less">
-.workspace-commit {
-  padding: 0.8em;
-  border-top: 1px solid var(--ws-line);
-  flex-shrink: 0;
+.workspace-commit { padding: .8em; border-top: 1px solid var(--ws-line); flex-shrink: 0; }
+input, textarea { display: block; width: 100%; margin-bottom: .5em; font-size: .92em; }
+textarea { resize: vertical; max-height: 12em; }
+.submit-split { display: inline-flex; margin-left: auto; }
+.submit-target { display: inline-flex; }
+.submit-main { border-radius: .45em 0 0 .45em; min-width: 6em; }
+.mode-toggle {
+  border-radius: 0 .45em .45em 0;
+  border-left: 1px solid #ffffff55;
+  padding: .4em .5em;
 }
-input:not([type='checkbox']),
-textarea {
-  display: block;
-  width: 100%;
-  margin-bottom: 0.5em;
-  font-size: 0.92em;
-}
-textarea {
-  resize: vertical;
-  max-height: 12em;
-}
-.filter {
-  position: relative;
-}
-.filter-popover {
-  position: absolute;
-  bottom: calc(100% + 0.5em);
-  left: 0;
-  width: 24em;
-  max-height: 22em;
-  overflow: auto;
-  padding: 0.8em;
-  z-index: 25;
-  box-shadow: 0 0.5em 2em #242a3420;
-}
-.ws-check {
-  padding: 0.3em;
-}
-small {
-  margin-left: auto;
-}
-.scope {
-  margin-left: auto;
-  font-size: 0.85em;
-}
-.amend-option:has(input:disabled) {
-  color: var(--ws-muted);
-}
+.mode-toggle svg { display: block; width: 16px; height: 16px; }
+.mode-reason { display: block; }
+.command-menu [aria-checked='true'] { color: var(--accent); background: var(--selected); }
 </style>
