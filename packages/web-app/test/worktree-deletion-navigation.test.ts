@@ -386,9 +386,11 @@ describe('Navigation and reading context after worktree deletion', () => {
     /// @expect Validate and open its main worktree; never refresh the deleted directory.
     const { router, readStatus, confirm } = await openDeletion();
     await confirm();
-    expect(router.currentRoute.value.name).toBe(RouteName.worktree);
-    expect(router.currentRoute.value.params.worktreePath).toBe(mainPath);
-    expect(readStatus.mock.calls.map(([path]) => path)).toEqual([linkedPath, mainPath]);
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe(RouteName.worktree);
+      expect(router.currentRoute.value.params.worktreePath).toBe(mainPath);
+      expect(readStatus.mock.calls.map(([path]) => path)).toEqual([linkedPath, mainPath]);
+    });
   });
 
   it('finishes loading the main worktree when the deletion refresh arrives during its first read',
@@ -400,6 +402,9 @@ describe('Navigation and reading context after worktree deletion', () => {
       readStatus.mockImplementation(() => pending.promise);
       try {
         await confirm();
+        await vi.waitFor(() => {
+          expect(readStatus.mock.calls.map(([path]) => path)).toContain(mainPath);
+        });
       } finally {
         pending.resolve({
           head: 'a'.repeat(40),
@@ -422,8 +427,10 @@ describe('Navigation and reading context after worktree deletion', () => {
       targets: [{ ...linkedTarget, path: mainPath, main: true }],
     });
     await confirm();
-    expect(router.currentRoute.value.name).toBe(RouteName.starter);
-    expect(wrapper.find('[data-starter]').exists()).toBe(true);
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe(RouteName.starter);
+      expect(wrapper.find('[data-starter]').exists()).toBe(true);
+    });
   });
 
   it.each(['unavailable', 'navigation-aborted', 'navigation-error'])(
@@ -451,9 +458,11 @@ describe('Navigation and reading context after worktree deletion', () => {
         });
       }
       await confirm();
-      expect(router.currentRoute.value.name).toBe(RouteName.starter);
-      expect(wrapper.text()).toContain('Deletion complete');
-      expect(remove).toHaveBeenCalledOnce();
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.name).toBe(RouteName.starter);
+        expect(wrapper.text()).toContain('Deletion complete');
+        expect(remove).toHaveBeenCalledOnce();
+      });
     },
   );
 

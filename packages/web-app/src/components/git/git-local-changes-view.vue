@@ -120,6 +120,7 @@ const lists = ref(0.55);
           v-model:description="description"
           v-model:amend="amend"
           :busy="busy"
+          :loading="loading || !statusReady"
           :has-staged-changes="!!status.staged.length && !loading"
           :previous-message="loading ? undefined : status.headMessage"
           :commit-blocked-reason="status.commitBlockedReason"

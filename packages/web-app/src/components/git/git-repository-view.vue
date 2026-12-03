@@ -364,8 +364,10 @@ async function commit(input: GitCommitInput) {
     if (lifecycle.signal.aborted) {
       return;
     }
-    summary.value = '';
-    description.value = '';
+    if (!input.noEdit) {
+      summary.value = '';
+      description.value = '';
+    }
     amend.value = false;
     await refresh();
   } catch (cause: unknown) {

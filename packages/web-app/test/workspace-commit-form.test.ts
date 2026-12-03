@@ -127,7 +127,7 @@ describe('Workspace commit follows Outline selection', () => {
     /// @expect Allow message-only amend and retain the mode when the new scope blocks it.
     const wrapper = openForm();
     await wrapper.setProps({ statuses: statuses.map((status) => ({ ...status, staged: [] })) });
-    await wrapper.get('[aria-label="Commit mode"]').trigger('click');
+    await wrapper.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     await wrapper.findAll('[role="menuitemradio"]')
       .find((entry) => entry.text() === 'Amend mode')!.trigger('click');
@@ -150,7 +150,7 @@ describe('Workspace commit follows Outline selection', () => {
     const wrapper = openForm(['beta']);
     await wrapper.get('input').setValue('Commit normally');
     expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false);
-    await wrapper.get('[aria-label="Commit mode"]').trigger('click');
+    await wrapper.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     const amend = wrapper.findAll<HTMLButtonElement>('[role="menuitemradio"]')
       .find((entry) => entry.text() === 'Amend mode')!;
@@ -194,7 +194,7 @@ describe('Workspace commit follows Outline selection', () => {
     /// @expect Label modes, mark the active choice and append without using or clearing the draft.
     const wrapper = openForm();
     await wrapper.get('input').setValue('Draft for the next commit');
-    await wrapper.get('[aria-label="Commit mode"]').trigger('click');
+    await wrapper.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     const modes = wrapper.findAll('[role="menuitemradio"]');
     expect(modes.map((entry) => entry.text())).toEqual(['Commit mode', 'Amend mode']);
@@ -213,7 +213,7 @@ describe('Workspace commit follows Outline selection', () => {
     for (const selected of [['gamma'], ['beta'], ['alpha', 'beta']]) {
       const wrapper = openForm(selected);
       await wrapper.get('input').setValue('Draft is not an append message');
-      await wrapper.get('[aria-label="Commit mode"]').trigger('click');
+      await wrapper.get('[aria-label="Commit options"]').trigger('click');
       await flushPromises();
       const append = wrapper.findAll<HTMLButtonElement>('[role="menuitem"]')
         .find((entry) => entry.text() === 'Append to last commit')!;

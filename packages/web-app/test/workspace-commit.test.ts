@@ -83,12 +83,12 @@ describe('Workspace commit modes after successful and failed operations', () => 
     const { wrapper, service, statuses } = openWorkspace();
     await flushPromises();
     const form = wrapper.getComponent(WorkspaceCommitForm);
-    await form.get('[aria-label="Commit mode"]').trigger('click');
+    await form.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     await form.get('[role="menuitemradio"][aria-checked="false"]').trigger('click');
     await form.get('input').setValue('Draft for later');
     await form.get('textarea').setValue('Keep this description');
-    await form.get('[aria-label="Commit mode"]').trigger('click');
+    await form.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     const pending = Promise.withResolvers<WorkspaceCommitResult>();
     service.commit.mockReturnValue(pending.promise);
@@ -112,7 +112,7 @@ describe('Workspace commit modes after successful and failed operations', () => 
     expect(form.get('button[type="submit"]').text()).toBe('Commit');
     expect(form.get<HTMLInputElement>('input').element.value).toBe('Draft for later');
     expect(form.get<HTMLTextAreaElement>('textarea').element.value).toBe('Keep this description');
-    await form.get('[aria-label="Commit mode"]').trigger('click');
+    await form.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     expect(form.get('[role="menuitemradio"][aria-checked="true"]').text()).toBe('Commit mode');
   });
@@ -127,7 +127,7 @@ describe('Workspace commit modes after successful and failed operations', () => 
     });
     await flushPromises();
     const form = wrapper.getComponent(WorkspaceCommitForm);
-    await form.get('[aria-label="Commit mode"]').trigger('click');
+    await form.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     await form.get('[role="menuitemradio"][aria-checked="false"]').trigger('click');
     await form.get('input').setValue('Revised title');
@@ -153,11 +153,11 @@ describe('Workspace commit modes after successful and failed operations', () => 
     });
     await flushPromises();
     const form = wrapper.getComponent(WorkspaceCommitForm);
-    await form.get('[aria-label="Commit mode"]').trigger('click');
+    await form.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     await form.get('[role="menuitemradio"][aria-checked="false"]').trigger('click');
     await form.get('input').setValue('Do not lose this draft');
-    await form.get('[aria-label="Commit mode"]').trigger('click');
+    await form.get('[aria-label="Commit options"]').trigger('click');
     await flushPromises();
     await form.get('[role="menuitem"]').trigger('click');
     await flushPromises();
