@@ -15,6 +15,9 @@ import {
   type GitReplayInput,
   type GitReplayEvent,
   type GitResetInput,
+  type GitSquashTarget,
+  type GitSquashInput,
+  type GitOperationEvent,
 } from '@glink/protocol/git';
 import type { GitService } from './git-service.js';
 
@@ -50,6 +53,16 @@ export class GitRepoService {
 
   prepareReset(target: string, signal?: AbortSignal) {
     return this.gitService.prepareReset(this.repoPath, target, signal);
+  }
+
+  prepareSquash(input: GitSquashTarget, signal?: AbortSignal) {
+    return this.gitService.prepareSquash(this.repoPath, input, signal);
+  }
+
+  squashCommits(
+    input: GitSquashInput, onEvent: (event: GitOperationEvent) => void, signal: AbortSignal,
+  ) {
+    return this.gitService.squashCommits(this.repoPath, input, onEvent, signal);
   }
 
   resetHead(input: GitResetInput) {

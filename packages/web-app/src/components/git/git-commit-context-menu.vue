@@ -35,6 +35,7 @@ const emit = defineEmits<{
   createBranch: [];
   replay: [operation: GitReplayOperation];
   reset: [];
+  squash: [];
 }>();
 const menu = useTemplateRef<InstanceType<typeof VList>>('menu');
 
@@ -93,6 +94,14 @@ async function copySha() {
         @click="!branchActionsDisabled && emit('replay', GitReplayOperation.revert)"
       >
         {{ t('git.revertCommits', { count: selectedCount }, selectedCount) }}
+      </button>
+      <button
+        v-if="selectedCount > 1"
+        role="menuitem"
+        :disabled="branchActionsDisabled"
+        @click="!branchActionsDisabled && emit('squash')"
+      >
+        {{ t('squash.menu', { count: selectedCount }) }}
       </button>
       <button
         v-if="selectedCount === 1"

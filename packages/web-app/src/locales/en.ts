@@ -1,6 +1,18 @@
 import { en } from 'vuetify/locale';
 
 export default {
+  squash: {
+    menu: 'Squash {count} commits…',
+    title: 'Squash {count} commits',
+    target: 'Target: {target}',
+    detached: 'Detached HEAD',
+    following: 'Another {count} subsequent commit will be rewritten. '
+      + '| Another {count} subsequent commits will be rewritten.',
+    loading: 'Reading commits…',
+    summary: 'Commit summary',
+    working: 'Squashing…',
+    confirm: 'Squash',
+  },
   discardChanges: {
     menu: 'Discard changes…',
     title: 'Discard changes in {count} file? | Discard changes in {count} files?',

@@ -26,6 +26,7 @@ const emit = defineEmits<{
   createBranch: [sha: string];
   replay: [operation: GitReplayOperation, commits: GitCommit[]];
   reset: [sha: string];
+  squash: [commits: GitCommit[]];
 }>();
 const selected = defineModel<string[]>({ default: () => [] });
 const rows = ref(0.5);
@@ -62,6 +63,7 @@ function loaded(commits: GitCommit[]) {
         @create-branch="emit('createBranch', $event)"
         @replay="(operation, commits) => emit('replay', operation, commits)"
         @reset="emit('reset', $event)"
+        @squash="emit('squash', $event)"
       />
     </template>
     <template #second>

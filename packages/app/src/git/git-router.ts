@@ -20,6 +20,8 @@ import {
   gitOperationInputSchema,
   gitOperationMessageSchema,
   gitDiscardInputSchema,
+  gitSquashTargetSchema,
+  gitSquashInputSchema,
   type GitOperationEvent,
 } from '@glink/protocol/git';
 import { pullRequestIdSchema } from '@glink/protocol/git-hosting';
@@ -54,6 +56,7 @@ import { saveConflict } from './conflicts.ts';
 import { runGitOperation } from './operation.ts';
 import { submitGitEditorMessage } from './git-editor.ts';
 import { discardChanges } from './discard.ts';
+import { prepareSquash, squashCommits } from './squash.ts';
 
 async function gitInput(c: Context): Promise<Record<string, unknown> & { repoPath: string }> {
   if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') {
@@ -150,6 +153,26 @@ export function createGitRouter(hosting: GitHostingService, tasks: RequestTasks)
     return streamJson<GitReplayEvent>(c, tasks, async (send) => {
       const result = await replayCommits(body.repoPath, input.data, send);
       send({ result });
+    });
+  });
+
+  router.post('/squash/preview', async (c) => {
+    const body = await gitInput(c);
+    const input = gitSquashTargetSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Select between 2 and 500 commits to squash.' });
+    }
+    return c.json(await prepareSquash(body.repoPath, input.data, c.req.raw.signal));
+  });
+
+  router.post('/squash', async (c) => {
+    const body = await gitInput(c);
+    const input = gitSquashInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'Invalid squash request.' });
+    }
+    return streamJson<GitOperationEvent>(c, tasks, async (send) => {
+      send({ result: await squashCommits(body.repoPath, input.data, send) });
     });
   });
 

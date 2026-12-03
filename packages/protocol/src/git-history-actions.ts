@@ -7,6 +7,7 @@ export const gitCheckoutBranchPath = '/api/git/checkout-branch';
 export const gitCreateBranchPath = '/api/git/create-branch';
 export const gitReplayPath = '/api/git/replay';
 export const gitResetPath = '/api/git/reset';
+export const gitSquashPath = '/api/git/squash';
 export const gitCheckoutStateSchema = z.object({
   head: commitShaSchema.optional(),
   branch: z.string().min(1).optional(),
@@ -97,4 +98,24 @@ export interface GitResetPlan {
   fingerprint: string;
   staged: number;
   unstaged: number;
+}
+
+export const gitSquashTargetSchema = z.object({
+  commits: z.array(commitShaSchema).min(2).max(500),
+});
+export type GitSquashTarget = z.infer<typeof gitSquashTargetSchema>;
+
+export const gitSquashInputSchema = gitSquashTargetSchema.extend({
+  message: z.string().trim().min(1).refine((message) => !message.includes('\0')),
+  expected: gitCheckoutStateSchema,
+  fingerprint: z.string().min(1),
+});
+export type GitSquashInput = z.infer<typeof gitSquashInputSchema>;
+
+export interface GitSquashPlan {
+  current: GitCheckoutState;
+  fingerprint: string;
+  commits: Array<{ sha: string; subject: string; message: string }>;
+  following: number;
+  message: string;
 }

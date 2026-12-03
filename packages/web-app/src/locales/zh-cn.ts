@@ -2,6 +2,17 @@ import { zhHans } from 'vuetify/locale';
 import type en from './en.ts';
 
 export default {
+  squash: {
+    menu: '压缩 {count} 个提交…',
+    title: '压缩 {count} 个提交',
+    target: '目标：{target}',
+    detached: '分离 HEAD',
+    following: '另有 {count} 个后续提交将被重写。',
+    loading: '正在读取提交…',
+    summary: '提交标题',
+    working: '正在压缩…',
+    confirm: '压缩',
+  },
   discardChanges: {
     menu: '丢弃更改…',
     title: '丢弃 {count} 个文件的更改？',

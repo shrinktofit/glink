@@ -70,6 +70,10 @@ import {
   type GitOperationEvent,
   type GitOperationResult,
   type GitOperationMessageInput,
+  gitSquashPath,
+  type GitSquashTarget,
+  type GitSquashInput,
+  type GitSquashPlan,
 } from '@glink/protocol/git';
 import { GitCheckoutError } from './git-checkout-error.js';
 import { readJsonEvents } from '../read-json-events.js';
@@ -100,31 +104,28 @@ export class GitService {
     });
   }
 
-  async runOperation(
+  runOperation(
     repoPath: string, input: GitOperationInput,
     onEvent: (event: GitOperationEvent) => void,
     signal: AbortSignal,
   ): Promise<GitOperationResult> {
-    const response = await fetch(gitOperationPath, {
+    return this._runOperation(gitOperationPath, repoPath, input, onEvent, signal);
+  }
+
+  prepareSquash(repoPath: string, input: GitSquashTarget, signal?: AbortSignal) {
+    return this._request<GitSquashPlan>(`${gitSquashPath}/preview`, {
       method: 'POST',
       signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repoPath, ...input }),
     });
-    const interrupted = 'Git operation response interrupted. Refresh before retrying.';
-    let result: GitOperationResult | undefined;
-    for await (const event of readJsonEvents<GitOperationEvent>(response, interrupted)) {
-      onEvent(event);
-      if ('result' in event) {
-        result = event.result;
-      } else if ('error' in event) {
-        throw new Error(event.error);
-      }
-    }
-    if (!result) {
-      throw new Error(interrupted);
-    }
-    return result;
+  }
+
+  squashCommits(
+    repoPath: string, input: GitSquashInput,
+    onEvent: (event: GitOperationEvent) => void, signal: AbortSignal,
+  ) {
+    return this._runOperation(gitSquashPath, repoPath, input, onEvent, signal);
   }
 
   checkoutBranch(repoPath: string, input: GitCheckoutBranchInput) {
@@ -399,6 +400,32 @@ export class GitService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ repoPath, ...input }),
     });
+  }
+
+  private async _runOperation(
+    path: string, repoPath: string, input: GitOperationInput | GitSquashInput,
+    onEvent: (event: GitOperationEvent) => void, signal: AbortSignal,
+  ): Promise<GitOperationResult> {
+    const response = await fetch(path, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, ...input }),
+    });
+    const interrupted = 'Git operation response interrupted. Refresh before retrying.';
+    let result: GitOperationResult | undefined;
+    for await (const event of readJsonEvents<GitOperationEvent>(response, interrupted)) {
+      onEvent(event);
+      if ('result' in event) {
+        result = event.result;
+      } else if ('error' in event) {
+        throw new Error(event.error);
+      }
+    }
+    if (!result) {
+      throw new Error(interrupted);
+    }
+    return result;
   }
 
   private async _request<T>(url: string, init: RequestInit): Promise<T> {

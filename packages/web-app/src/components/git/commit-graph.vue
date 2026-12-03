@@ -42,6 +42,7 @@ const emit = defineEmits<{
   createBranch: [sha: string];
   replay: [operation: GitReplayOperation, commits: GitCommit[]];
   reset: [sha: string];
+  squash: [commits: GitCommit[]];
 }>();
 const context = ref<{ sha: string; x: number; y: number }>();
 const contextBranches = computed(() => props.references
@@ -84,6 +85,12 @@ function replay(operation: GitReplayOperation) {
     chosen.reverse();
   }
   emit('replay', operation, chosen);
+}
+
+function squash() {
+  const chosen = commits.value.filter((commit) => selected.value.includes(commit.sha));
+  context.value = undefined;
+  emit('squash', chosen);
 }
 
 function doubleClickReference(reference: GitReferenceLabel, event: MouseEvent) {
@@ -440,6 +447,7 @@ const graph = computed(() => {
       @create-branch="createBranch"
       @replay="replay"
       @reset="reset"
+      @squash="squash"
     />
   </section>
 </template>

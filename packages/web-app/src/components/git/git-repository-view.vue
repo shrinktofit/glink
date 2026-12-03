@@ -15,6 +15,7 @@ import type {
   GitReplayOperation,
   GitReplayResult,
   GitCreateBranchResult,
+  GitOperationResult,
 } from '@glink/protocol/git';
 import { GitRepoService, gitRepoServiceKey } from '../../git/git-repo-service.js';
 import {
@@ -34,6 +35,7 @@ import BranchPushDialog from './branch-push-dialog.vue';
 import BranchCreateDialog from './branch-create-dialog.vue';
 import CommitReplayDialog from './commit-replay-dialog.vue';
 import CommitResetDialog from './commit-reset-dialog.vue';
+import CommitSquashDialog from './commit-squash-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
 import GitOperationBar from './git-operation-bar.vue';
 import GitDiscardDialog from './git-discard-dialog.vue';
@@ -85,6 +87,7 @@ const checkoutBranchName = ref<string>();
 const branchToCreate = ref<string>();
 const replaySelection = ref<{ operation: GitReplayOperation; commits: GitCommit[] }>();
 const resetTarget = ref<string>();
+const squashSelection = ref<readonly GitCommit[]>();
 const branchToDelete = ref<string>();
 const branchToPush = ref<string>();
 const discardTargets = ref<readonly GitDiscardTarget[]>();
@@ -527,6 +530,37 @@ function closeReplay() {
   busy.value = false;
 }
 
+function beginSquash(commits: GitCommit[]) {
+  if (busy.value || fetching.value || loading.value || commits.length < 2) {
+    return;
+  }
+  busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
+  squashSelection.value = commits;
+}
+
+async function refreshAfterSquash(result?: GitOperationResult) {
+  amend.value = false;
+  if (result) {
+    await operationChanged(result.status);
+    if (result.status.operation) {
+      view.value = GitView.localChanges;
+      error.value = result.error ?? '';
+      openConflict();
+    } else if (!result.error && result.status.head) {
+      selectCommit(result.status.head);
+    }
+  } else {
+    await refresh();
+  }
+}
+
+function closeSquash() {
+  squashSelection.value = undefined;
+  busy.value = false;
+}
+
 function beginReset(sha: string) {
   if (busy.value || fetching.value || loading.value) {
     return;
@@ -695,6 +729,7 @@ onBeforeUnmount(() => {
           @create-branch="beginBranchCreation"
           @replay="beginReplay"
           @reset="beginReset"
+          @squash="beginSquash"
         />
         <git-local-changes-view
           v-show="view === GitView.localChanges"
@@ -776,6 +811,13 @@ onBeforeUnmount(() => {
     @reset="headReset"
     @changed="refreshAfterHeadOperation"
     @close="closeReset"
+  />
+  <commit-squash-dialog
+    v-if="squashSelection"
+    :commits="squashSelection"
+    :branch="status.branch"
+    :refresh="refreshAfterSquash"
+    @close="closeSquash"
   />
 </template>
 
