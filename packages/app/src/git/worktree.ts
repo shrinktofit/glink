@@ -1,4 +1,3 @@
-import { lstat, readFile, readlink } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
 import { HTTPException } from 'hono/http-exception';
 import {
@@ -12,7 +11,6 @@ import {
   type GitIndexSelectionInput,
   type WorktreeStatus,
 } from '@glink/protocol/git';
-import { join } from 'node:path';
 import { GitSubmoduleDirtyError } from './git-submodule-dirty-error.ts';
 import { readChangesSnapshot, readStatusEntries, type StatusEntry } from './read-changes.ts';
 import { runGit } from './run-git.ts';
@@ -22,6 +20,7 @@ import { indexStageBlocker } from './index-stage-blocker.ts';
 import { formatIndexSelectionPatch, readIndexPatch } from './index-hunks.ts';
 import { GitDiffChangedError } from './git-diff-changed-error.ts';
 import { conflictMarkers, readConflictDiff } from './conflicts.ts';
+import { formatFileDiff, readGitFile, readWorktreeFile } from './file-content.ts';
 
 export async function readWorktreeStatus(
   repoPath: string, signal?: AbortSignal,
@@ -36,36 +35,6 @@ export async function readWorktreeStatus(
     ], { signal })
     : undefined;
   return { ...changes, headMessage: message?.trimEnd() };
-}
-
-async function readStoredFile(
-  repoPath: string, path: string, index: boolean, signal?: AbortSignal,
-) {
-  const entry = index
-    ? await runGit(repoPath, [
-      'ls-files',
-      '--stage',
-      '-z',
-      '--',
-      path,
-    ], { signal })
-    : await runGit(repoPath, [
-      'ls-tree',
-      '-z',
-      'HEAD',
-      '--',
-      path,
-    ], { signal });
-  const metadata = entry.slice(0, entry.indexOf('\t')).split(' ');
-  const mode = metadata[0];
-  const sha = metadata[index ? 1 : 2];
-  if (!sha) {
-    throw new Error('File is no longer present in the selected revision.');
-  }
-  if (mode === '160000') {
-    return `Subproject commit ${sha}\n`;
-  }
-  return runGit(repoPath, ['cat-file', 'blob', sha], { signal });
 }
 
 export async function readFileDiff(
@@ -86,35 +55,20 @@ export async function readFileDiff(
     const conflict = await readConflictDiff(repoPath, path, signal);
     return { original: conflict.current, modified: conflict.result, conflict };
   }
-  const patch = await readIndexPatch(repoPath, entry, staged, signal);
-  let original = '';
-  let modified = '';
-  if (change.type !== GitDiffType.added && change.type !== GitDiffType.untracked) {
-    original = await readStoredFile(repoPath, change.originalPath ?? path, !staged, signal);
-  }
-  if (change.type !== GitDiffType.deleted) {
-    if (staged) {
-      modified = await readStoredFile(repoPath, path, true, signal);
-    } else {
-      const absolutePath = join(repoPath, path);
-      const info = await lstat(absolutePath);
-      if (info.isSymbolicLink()) {
-        modified = await readlink(absolutePath);
-      } else if (info.isDirectory()) {
-        const sha = (await runGit(absolutePath, ['rev-parse', 'HEAD'], { signal })).trim();
-        const dirty = await runGit(absolutePath, ['status', '--porcelain'], { signal });
-        modified = `Subproject commit ${sha}${dirty ? '-dirty' : ''}\n`;
-      } else {
-        modified = await readFile(absolutePath, { encoding: 'utf8', signal });
-      }
-    }
-  }
-  if (original.includes('\0') || modified.includes('\0')) {
-    throw new Error('Binary files cannot be displayed as text.');
-  }
+  const original = change.type !== GitDiffType.added && change.type !== GitDiffType.untracked
+    ? await readGitFile(repoPath, change.originalPath ?? path, staged ? 'HEAD' : undefined, signal)
+    : undefined;
+  const modified = change.type === GitDiffType.deleted
+    ? undefined
+    : staged
+      ? await readGitFile(repoPath, path, undefined, signal)
+      : await readWorktreeFile(repoPath, path, signal);
+  const diff = formatFileDiff(repoPath, original, modified);
+  const patch = diff.image && !diff.original && !diff.modified
+    ? undefined
+    : await readIndexPatch(repoPath, entry, staged, signal);
   return {
-    original,
-    modified,
+    ...diff,
     ...(patch
       ? {
         indexPatch: {

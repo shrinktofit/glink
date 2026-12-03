@@ -22,6 +22,7 @@ export const gitDiscardPath = '/api/git/discard';
 export const gitCommitPath = '/api/git/commit';
 export const commitDetailPath = '/api/git/commit-detail';
 export const commitDiffPath = '/api/git/commit-diff';
+export const gitImagePath = '/api/git/image';
 export const commitFilesPath = '/api/git/commit-files';
 export const commitFilePath = '/api/git/commit-file';
 export const repositoryOverviewPath = '/api/git/overview';
@@ -154,6 +155,26 @@ export interface FileDiffResponse {
   modified: string;
   indexPatch?: GitIndexPatch;
   conflict?: GitConflictDiff;
+  image?: GitImageDiff;
+}
+
+export enum GitImageMediaType {
+  png = 'image/png',
+  jpeg = 'image/jpeg',
+  webp = 'image/webp',
+  gif = 'image/gif',
+  svg = 'image/svg+xml',
+}
+
+export interface GitImageResource {
+  url: string;
+  mediaType: GitImageMediaType;
+  byteLength: number;
+}
+
+export interface GitImageDiff {
+  original?: GitImageResource;
+  modified?: GitImageResource;
 }
 
 export interface GitOperationResult {

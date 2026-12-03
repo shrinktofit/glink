@@ -21,6 +21,7 @@ import {
   gitOperationMessageSchema,
   gitDiscardInputSchema,
   gitCommitInputSchema,
+  GitImageMediaType,
   gitSquashTargetSchema,
   gitSquashInputSchema,
   type GitOperationEvent,
@@ -58,6 +59,9 @@ import { runGitOperation } from './operation.ts';
 import { submitGitEditorMessage } from './git-editor.ts';
 import { discardChanges } from './discard.ts';
 import { prepareSquash, squashCommits } from './squash.ts';
+import { readWorktreeFile } from './file-content.ts';
+import { runGit } from './run-git.ts';
+import { z } from 'zod';
 
 async function gitInput(c: Context): Promise<Record<string, unknown> & { repoPath: string }> {
   if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') {
@@ -279,6 +283,33 @@ export function createGitRouter(hosting: GitHostingService, tasks: RequestTasks)
     return c.json(await readFileDiff(
       repositoryPath(c), filePath(c), staged === 'true', c.req.raw.signal,
     ));
+  });
+
+  router.get('/image', async (c) => {
+    const mediaType = z.enum(GitImageMediaType).safeParse(c.req.query('mediaType'));
+    const blob = c.req.query('blob');
+    const path = c.req.query('path');
+    if (!mediaType.success || !!blob === !!path
+      || (blob && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/iu.test(blob))) {
+      throw new HTTPException(400, { message: 'An image type and one file source are required.' });
+    }
+    const repoPath = repositoryPath(c);
+    const signal = c.req.raw.signal;
+    let bytes: Uint8Array;
+    if (blob) {
+      bytes = await runGit(repoPath, ['cat-file', 'blob', blob], { signal, encoding: 'buffer' });
+    } else {
+      const file = await readWorktreeFile(repoPath, path!, signal);
+      if (!file.mode.startsWith('100')) {
+        throw new HTTPException(400, { message: 'Select a regular image file.' });
+      }
+      bytes = file.bytes;
+    }
+    c.header('Content-Type', mediaType.data);
+    c.header('Cache-Control', 'no-store');
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Content-Security-Policy', 'default-src \'none\'; sandbox');
+    return c.body(new Uint8Array(bytes));
   });
 
   router.post('/index', async (c) => {

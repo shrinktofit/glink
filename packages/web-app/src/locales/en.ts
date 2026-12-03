@@ -1,6 +1,25 @@
 import { en } from 'vuetify/locale';
 
 export default {
+  imageDiff: {
+    comparison: 'Image comparison',
+    split: 'Side by side',
+    wipe: 'Wipe comparison',
+    original: 'Before',
+    modified: 'After',
+    added: 'Added',
+    removed: 'Removed',
+    loadFailed: 'Could not load this image.',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    actualSize: 'Original size',
+    fit: 'Fit to view',
+    divider: 'Comparison divider',
+    image: 'Image',
+    source: 'Source',
+    stage: 'Stage image',
+    unstage: 'Unstage image',
+  },
   squash: {
     menu: 'Squash {count} commits…',
     title: 'Squash {count} commits',

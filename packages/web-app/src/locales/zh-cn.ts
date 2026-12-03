@@ -2,6 +2,25 @@ import { zhHans } from 'vuetify/locale';
 import type en from './en.ts';
 
 export default {
+  imageDiff: {
+    comparison: '图片对比',
+    split: '并排',
+    wipe: '滑动对比',
+    original: '之前',
+    modified: '之后',
+    added: '新增',
+    removed: '已删除',
+    loadFailed: '无法加载此图片。',
+    zoomIn: '放大',
+    zoomOut: '缩小',
+    actualSize: '原始大小',
+    fit: '适应窗口',
+    divider: '对比分割线',
+    image: '图片',
+    source: '源码',
+    stage: '暂存图片',
+    unstage: '取消暂存图片',
+  },
   squash: {
     menu: '压缩 {count} 个提交…',
     title: '压缩 {count} 个提交',

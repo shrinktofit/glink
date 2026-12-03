@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { computed, defineAsyncComponent, inject, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, ref, watch } from 'vue';
 import {
   GitIndexAction,
+  GitImageMediaType,
   type ChangesSnapshot,
   type FileDiffResponse,
   type GitLineRange,
@@ -33,6 +34,14 @@ const emit = defineEmits<{
 }>();
 const DiffView = defineAsyncComponent(() => import('../diff-view.vue'));
 const GitConflictEditor = defineAsyncComponent(() => import('./git-conflict-editor.vue'));
+const ImageDiffView = defineAsyncComponent(() => import('../image-diff-view.vue'));
+const sourceView = ref(false);
+const svgSource = computed(() => props.diff?.image
+  && Object.values(props.diff.image).filter((image) => image !== undefined)
+    .every((image) => image.mediaType === GitImageMediaType.svg));
+watch([() => props.path, svgSource], () => {
+  sourceView.value = false;
+});
 const scope = inject(reviewScopeKeySymbol, undefined);
 const review = scope ? useReviewStore() : undefined;
 const comments = computed(() => review?.current?.comments.filter((comment) =>
@@ -106,6 +115,12 @@ function changeSelection(ranges: GitLineRange[]) {
     ranges,
   }, props.indexAction);
 }
+
+function changeImageIndex() {
+  if (props.indexPath && props.indexAction && !props.indexDisabled && !props.error) {
+    emit('changeIndex', { scope: GitIndexScope.file, path: props.indexPath }, props.indexAction);
+  }
+}
 </script>
 
 <template>
@@ -115,6 +130,35 @@ function changeSelection(ranges: GitLineRange[]) {
   >
     <header v-if="path">
       <span :title="path">{{ path }}</span>
+      <div
+        v-if="svgSource"
+        class="image-source-toggle"
+      >
+        <button
+          :aria-label="t('imageDiff.image')"
+          :aria-pressed="!sourceView"
+          @click="sourceView = false"
+        >
+          {{ t('imageDiff.image') }}
+        </button>
+        <button
+          :aria-label="t('imageDiff.source')"
+          :aria-pressed="sourceView"
+          @click="sourceView = true"
+        >
+          {{ t('imageDiff.source') }}
+        </button>
+      </div>
+      <button
+        v-if="diff?.image && indexPath && indexAction"
+        class="image-index"
+        :aria-label="t(indexAction === GitIndexAction.stage
+          ? 'imageDiff.stage' : 'imageDiff.unstage')"
+        :disabled="indexDisabled || !!error"
+        @click="changeImageIndex"
+      >
+        {{ t(indexAction === GitIndexAction.stage ? 'git.stage' : 'git.unstage') }}
+      </button>
       <button
         class="icon-button"
         :aria-label="t('git.closeDiff')"
@@ -145,6 +189,11 @@ function changeSelection(ranges: GitLineRange[]) {
       :conflict="diff.conflict"
       :disabled="indexDisabled"
       @changed="emit('conflictChanged', $event)"
+    />
+    <image-diff-view
+      v-else-if="diff?.image && !sourceView"
+      :key="path"
+      :image="diff.image"
     />
     <diff-view
       v-else-if="diff && path"
@@ -191,7 +240,14 @@ header { display: flex;
   font-size: .8125rem;
   border-bottom: 1px solid var(--divider);
   }
-header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header > span { flex: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.image-source-toggle { display: flex; gap: 2px; margin: 0 8px; }
+.image-source-toggle button, .image-index { padding: 2px 6px; border: 1px solid var(--divider);
+  border-radius: 3px; font-size: .75rem; }
+.image-source-toggle [aria-pressed='true'] { color: var(--accent); background: var(--selected); }
+.image-index { margin-right: 8px; }
+.image-index:disabled { opacity: .45; }
 .diff-view { flex: 1; min-height: 0; }
 .status { padding: 1em; font-size: .8125rem; color: var(--muted); }
 .error { color: var(--error); white-space: pre-wrap; overflow: auto; }

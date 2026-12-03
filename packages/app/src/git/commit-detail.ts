@@ -1,4 +1,5 @@
 import { runGit } from './run-git.ts';
+import { formatFileDiff, readGitFile } from './file-content.ts';
 import {
   GitDiffType,
   type FileDiffResponse,
@@ -62,30 +63,6 @@ export async function readCommitDetail(
   };
 }
 
-async function readCommitFile(
-  repoPath: string, sha: string, path: string, signal?: AbortSignal,
-) {
-  const entry = await runGit(repoPath, [
-    '--literal-pathspecs',
-    'ls-tree',
-    '-z',
-    sha,
-    '--',
-    path,
-  ], { signal });
-  const [mode, , objectSha] = entry.slice(0, entry.indexOf('\t')).split(' ');
-  if (!objectSha) {
-    throw new Error('File is not present in the selected commit.');
-  }
-  if (mode === '160000') {
-    return `Subproject commit ${objectSha}\n`;
-  }
-  if (mode === '040000') {
-    throw new Error('Select a file, not a directory.');
-  }
-  return runGit(repoPath, ['cat-file', 'blob', objectSha], { signal });
-}
-
 export async function readCommitFiles(
   repoPath: string, sha: string,
 ): Promise<GitCommitFilesResponse> {
@@ -106,8 +83,9 @@ export async function readCommitFiles(
 export async function readCommitFileContent(
   repoPath: string, sha: string, path: string,
 ): Promise<GitCommitFileResponse> {
-  const content = await readCommitFile(repoPath, sha, path);
-  const binary = content.includes('\0');
+  const file = await readGitFile(repoPath, path, sha);
+  const content = file.bytes.toString('utf8');
+  const binary = file.bytes.includes(0);
   return { content: binary ? '' : content, binary };
 }
 
@@ -120,13 +98,10 @@ export async function readCommitDiff(
     throw new Error('File is not part of this commit.');
   }
   const original = detail.baseSha && file.type !== GitDiffType.added
-    ? await readCommitFile(repoPath, detail.baseSha, file.originalPath ?? file.path, signal)
-    : '';
+    ? await readGitFile(repoPath, file.originalPath ?? file.path, detail.baseSha, signal)
+    : undefined;
   const modified = file.type !== GitDiffType.deleted
-    ? await readCommitFile(repoPath, detail.sha, file.path, signal)
-    : '';
-  if (original.includes('\0') || modified.includes('\0')) {
-    throw new Error('Binary files cannot be displayed as text.');
-  }
-  return { original, modified };
+    ? await readGitFile(repoPath, file.path, detail.sha, signal)
+    : undefined;
+  return formatFileDiff(repoPath, original, modified);
 }
