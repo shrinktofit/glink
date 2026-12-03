@@ -13,6 +13,7 @@ import { useExpansionState } from '../../ui-state/use-expansion-state.js';
 import { useExpansionStateStore } from '../../ui-state/expansion-state-store.js';
 import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key.js';
 import { GitIndexScope } from '../../git/git-index-target.js';
+import type { GitDiscardTarget } from '../../git/git-discard-target.ts';
 import type {
   PendingWorkspaceIndex,
   WorkspaceIndexTarget,
@@ -36,6 +37,7 @@ const grouped = computed(() => props.projectIds.length > 1);
 const emit = defineEmits<{
   select: [projectId: string, file: GitFileChange];
   index: [targets: readonly WorkspaceIndexTarget[]];
+  discard: [targets: readonly GitDiscardTarget[]];
 }>();
 const groups = computed(() => workspaceChangeGroups(
   props.workspace.projects, props.statuses, props.projectIds, props.staged,
@@ -238,6 +240,7 @@ function pendingPaths(projectId: string) {
             "
             @select="emit('select', group.project.id, $event)"
             @activate="changeIndex(group.project.id, $event)"
+            @discard-selection="emit('discard', $event)"
             @index-directory="
               emit('index', [{
                 projectId: group.project.id,

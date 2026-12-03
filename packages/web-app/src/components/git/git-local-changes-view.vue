@@ -13,6 +13,7 @@ import GitChangeList from './git-change-list.vue';
 import GitCommitForm from './git-commit-form.vue';
 import GitFileDiff from './git-file-diff.vue';
 import type { GitIndexTarget } from '../../git/git-index-target.js';
+import type { GitDiscardTarget } from '../../git/git-discard-target.ts';
 import type { FileTreeSelectionScope } from '../file-tree-selection.js';
 import type { ReviewSource } from '../../review/review-types.js';
 import type { GitRepoService } from '../../git/git-repo-service.ts';
@@ -44,6 +45,7 @@ const emit = defineEmits<{
   changeIndex: [target: GitIndexTarget, action: GitIndexAction];
   commit: [input: GitCommitInput];
   conflictChanged: [];
+  discard: [targets: readonly GitDiscardTarget[]];
 }>();
 const columns = ref(0.28);
 const lists = ref(0.55);
@@ -71,6 +73,7 @@ const lists = ref(0.55);
             :busy="busy"
             :loading="loading"
             @select="emit('select', $event, false)"
+            @discard="emit('discard', $event)"
             @change-index="(target, action) => emit('changeIndex', target, action)"
           />
         </template>

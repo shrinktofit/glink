@@ -10,6 +10,7 @@ import { useChangeListFilterStore } from '../../ui-state/change-list-filter-stor
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import { gitChangesTreeStateKey } from '../../git/git-changes-tree-state-key.js';
 import { GitIndexScope, type GitIndexTarget } from '../../git/git-index-target.js';
+import type { GitDiscardTarget } from '../../git/git-discard-target.ts';
 import { fileTreeSelectionScopeKey, type FileTreeSelectionScope } from '../file-tree-selection.js';
 
 const { t } = useI18n();
@@ -27,6 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [file: GitFileChange];
   changeIndex: [target: GitIndexTarget, action: GitIndexAction];
+  discard: [targets: readonly GitDiscardTarget[]];
 }>();
 const action = computed(() => props.staged ? GitIndexAction.unstage : GitIndexAction.stage);
 const repo = inject(gitRepoServiceKey)!;
@@ -100,6 +102,7 @@ function stageTests() {
         :index-disabled="busy || loading"
         @select="emit('select', $event)"
         @activate="changeIndex"
+        @discard-selection="emit('discard', $event)"
         @index-directory="
           emit('changeIndex', { scope: GitIndexScope.directory, path: $event }, action)
         "

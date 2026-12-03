@@ -19,6 +19,7 @@ import {
   gitConflictSaveSchema,
   gitOperationInputSchema,
   gitOperationMessageSchema,
+  gitDiscardInputSchema,
   type GitOperationEvent,
 } from '@glink/protocol/git';
 import { pullRequestIdSchema } from '@glink/protocol/git-hosting';
@@ -52,6 +53,7 @@ import { readJson, streamJson } from '../http-responses.ts';
 import { saveConflict } from './conflicts.ts';
 import { runGitOperation } from './operation.ts';
 import { submitGitEditorMessage } from './git-editor.ts';
+import { discardChanges } from './discard.ts';
 
 async function gitInput(c: Context): Promise<Record<string, unknown> & { repoPath: string }> {
   if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') {
@@ -262,6 +264,15 @@ export function createGitRouter(hosting: GitHostingService, tasks: RequestTasks)
       throw new HTTPException(400, { message: 'path and a valid index action are required.' });
     }
     return c.json(await changeIndex(body.repoPath, body.path, body.action));
+  });
+
+  router.post('/discard', async (c) => {
+    const body = await gitInput(c);
+    const input = gitDiscardInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, { message: 'File paths are required to discard changes.' });
+    }
+    return c.json(await discardChanges(body.repoPath, input.data));
   });
 
   router.post('/conflict', async (c) => {

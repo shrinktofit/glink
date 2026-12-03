@@ -7,6 +7,7 @@ import { fileTreePathsOverlap } from './file-tree.js';
 import type { FileTreeSelectionEntry } from './file-tree-selection.js';
 import type { GitChangeGroup } from '../git/git-change-group.js';
 import type { GitIndexBatch } from '../git/git-index-target.js';
+import type { GitDiscardTarget } from '../git/git-discard-target.ts';
 import { planGitIndexSelection } from '../git/git-index-plan.js';
 import GitFileContextMenu from './git/git-file-context-menu.vue';
 
@@ -49,6 +50,7 @@ const emit = defineEmits<{
   activate: [item: GitFileChange];
   indexDirectory: [path: string];
   indexSelection: [batches: readonly GitIndexBatch[]];
+  discardSelection: [targets: readonly GitDiscardTarget[]];
 }>();
 const context = ref<{
   path: string;
@@ -82,6 +84,24 @@ const indexBatches = computed(() => context.value && props.indexAction
   ? planGitIndexSelection(changeGroups.value, context.value.selection, props.indexAction)
   : []);
 const contextIndexDisabled = computed(() => props.indexDisabled || !indexBatches.value.length);
+const discardTargets = computed(() => changeGroups.value.flatMap((group) => {
+  const selected = context.value?.selection.filter((entry) => entry.group === group.id) ?? [];
+  const paths = group.files.filter((file) => selected.some((entry) =>
+    file.path === entry.path || file.path.startsWith(`${entry.path}/`)))
+    .map((file) => file.path);
+  return paths.length ? [{ repoPath: group.repoPath, paths }] : [];
+}));
+const discardDisabled = computed(() => props.indexDisabled || props.disabledPaths.length > 0
+  || !discardTargets.value.length);
+
+function discardSelection() {
+  if (props.indexAction !== GitIndexAction.stage || discardDisabled.value) {
+    return;
+  }
+  const targets = discardTargets.value;
+  context.value = undefined;
+  emit('discardSelection', targets);
+}
 
 function indexSelection() {
   if (contextIndexDisabled.value) {
@@ -180,7 +200,9 @@ const markers = computed<Record<GitDiffType, ChangeMarker>>(() => ({
     :y="context.y"
     :index-action="indexAction"
     :index-disabled="contextIndexDisabled"
+    :discard-disabled="discardDisabled"
     @index="indexSelection"
+    @discard="discardSelection"
     @close="context = undefined"
   />
 </template>

@@ -11,6 +11,7 @@ import {
   gitIndexPath,
   gitIndexPathsPath,
   gitIndexAllPath,
+  gitDiscardPath,
   worktreeStatusPath,
   worktreeModificationPath,
   repositoryOverviewPath,
@@ -75,6 +76,14 @@ import { readJsonEvents } from '../read-json-events.js';
 import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
 
 export class GitService {
+  discardChanges(repoPath: string, paths: readonly string[]) {
+    return this._request<ChangesSnapshot>(gitDiscardPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repoPath, paths }),
+    });
+  }
+
   saveConflict(repoPath: string, input: GitConflictSaveInput) {
     return this._request<ChangesSnapshot>(gitConflictPath, {
       method: 'POST',

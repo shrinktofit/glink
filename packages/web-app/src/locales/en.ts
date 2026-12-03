@@ -1,6 +1,15 @@
 import { en } from 'vuetify/locale';
 
 export default {
+  discardChanges: {
+    menu: 'Discard changes…',
+    title: 'Discard changes in {count} file? | Discard changes in {count} files?',
+    description: 'Restore tracked files to their staged versions. Staged changes are preserved.',
+    warning: 'Unstaged changes will be lost and untracked files will be deleted. '
+      + 'This cannot be undone.',
+    confirm: 'Discard changes',
+    working: 'Discarding…',
+  },
   mergeEditor: {
     title: 'Merge editor',
     conflicts: 'Conflicts',

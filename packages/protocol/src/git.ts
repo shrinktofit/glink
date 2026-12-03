@@ -18,6 +18,7 @@ export const gitIndexHunkPath = '/api/git/index-hunk';
 export const gitIndexSelectionPath = '/api/git/index-selection';
 export const gitIndexPathsPath = '/api/git/index-paths';
 export const gitIndexAllPath = '/api/git/index-all';
+export const gitDiscardPath = '/api/git/discard';
 export const gitCommitPath = '/api/git/commit';
 export const commitDetailPath = '/api/git/commit-detail';
 export const commitDiffPath = '/api/git/commit-diff';
@@ -31,6 +32,12 @@ export const gitFetchInputSchema = z.object({
 });
 
 export type GitFetchInput = z.infer<typeof gitFetchInputSchema>;
+
+export const gitDiscardInputSchema = z.object({
+  paths: z.array(z.string().min(1)).nonempty(),
+});
+
+export type GitDiscardInput = z.infer<typeof gitDiscardInputSchema>;
 
 export interface GitReference {
   name: string;

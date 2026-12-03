@@ -11,8 +11,9 @@ const props = defineProps<{
   y: number;
   indexAction?: GitIndexAction;
   indexDisabled?: boolean;
+  discardDisabled?: boolean;
 }>();
-const emit = defineEmits<{ close: []; index: [] }>();
+const emit = defineEmits<{ close: []; index: []; discard: [] }>();
 const menu = useTemplateRef<HTMLDivElement>('menu');
 const position = ref({ left: '0px', top: '0px' });
 const error = ref('');
@@ -87,6 +88,15 @@ function navigate(event: KeyboardEvent) {
         @click="!indexDisabled && emit('index')"
       >
         {{ indexAction === GitIndexAction.stage ? t('git.stage') : t('git.unstage') }}
+      </button>
+      <button
+        v-if="indexAction === GitIndexAction.stage"
+        role="menuitem"
+        :disabled="discardDisabled"
+        :aria-disabled="discardDisabled || undefined"
+        @click="!discardDisabled && emit('discard')"
+      >
+        {{ t('discardChanges.menu') }}
       </button>
       <hr role="separator">
     </template>

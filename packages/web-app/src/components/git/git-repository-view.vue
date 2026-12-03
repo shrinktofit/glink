@@ -36,6 +36,8 @@ import CommitReplayDialog from './commit-replay-dialog.vue';
 import CommitResetDialog from './commit-reset-dialog.vue';
 import GitRepositorySidebar from './git-repository-sidebar.vue';
 import GitOperationBar from './git-operation-bar.vue';
+import GitDiscardDialog from './git-discard-dialog.vue';
+import type { GitDiscardTarget } from '../../git/git-discard-target.ts';
 import { provideMergeDraftGuard } from '../../git/merge-draft-guard.ts';
 import { useWorktreeModifications } from '../../git/use-worktree-modifications.ts';
 import { GitView } from './git-navigation.js';
@@ -85,6 +87,7 @@ const replaySelection = ref<{ operation: GitReplayOperation; commits: GitCommit[
 const resetTarget = ref<string>();
 const branchToDelete = ref<string>();
 const branchToPush = ref<string>();
+const discardTargets = ref<readonly GitDiscardTarget[]>();
 const selectedFile = ref<{ file: Pick<GitFileChange, 'path'>; staged: boolean }>();
 const unstagedSelection = createFileTreeSelection(['']);
 const stagedSelection = createFileTreeSelection(['']);
@@ -442,6 +445,21 @@ function selectCommit(sha: string, baseCommit?: string) {
   view.value = GitView.history;
 }
 
+function beginDiscard(targets: readonly GitDiscardTarget[]) {
+  if (busy.value || fetching.value || loading.value) {
+    return;
+  }
+  busy.value = true;
+  controller?.abort();
+  metadataController?.abort();
+  discardTargets.value = targets;
+}
+
+function closeDiscard() {
+  discardTargets.value = undefined;
+  busy.value = false;
+}
+
 function beginCheckout(sha: string) {
   if (busy.value || fetching.value || loading.value || !statusReady.value) {
     return;
@@ -702,6 +720,7 @@ onBeforeUnmount(() => {
           @change-index="changeIndex"
           @commit="commit"
           @conflict-changed="refresh"
+          @discard="beginDiscard"
         />
       </div>
     </template>
@@ -711,6 +730,13 @@ onBeforeUnmount(() => {
     :branch="branchToDelete"
     @deleted="referencesChanged"
     @close="closeBranchDeletion"
+  />
+  <git-discard-dialog
+    v-if="discardTargets"
+    :git="repo.gitService"
+    :targets="discardTargets"
+    :refresh="refresh"
+    @close="closeDiscard"
   />
   <branch-push-dialog
     v-if="branchToPush"

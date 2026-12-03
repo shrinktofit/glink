@@ -2,6 +2,14 @@ import { zhHans } from 'vuetify/locale';
 import type en from './en.ts';
 
 export default {
+  discardChanges: {
+    menu: '丢弃更改…',
+    title: '丢弃 {count} 个文件的更改？',
+    description: '已跟踪文件将恢复到暂存区中的版本，已暂存的改动会保留。',
+    warning: '未暂存的改动将丢失，未跟踪文件将被删除，此操作无法撤销。',
+    confirm: '丢弃更改',
+    working: '正在丢弃…',
+  },
   mergeEditor: {
     title: '合并编辑器',
     conflicts: '冲突',

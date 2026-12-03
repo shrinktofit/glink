@@ -46,6 +46,8 @@ import SplitPane from '../split-pane.vue';
 import WorkspaceOutline from './workspace-outline.vue';
 import WorkspaceProjectGraph from './workspace-project-graph.vue';
 import WorkspaceChangeList from './workspace-change-list.vue';
+import GitDiscardDialog from '../git/git-discard-dialog.vue';
+import type { GitDiscardTarget } from '../../git/git-discard-target.ts';
 import WorkspaceCommitForm from './workspace-commit-form.vue';
 import WorkspaceCommitDetail from './workspace-commit-detail.vue';
 import WorkspaceHistory from './workspace-history.vue';
@@ -109,6 +111,7 @@ const visibleHistoryErrors = computed(() =>
 );
 const expanded = ref(false);
 const busy = ref(false);
+const discardTargets = ref<readonly GitDiscardTarget[]>();
 const pendingIndex = ref<readonly PendingWorkspaceIndex[]>([]);
 const refreshing = ref(false);
 const loading = computed(() => refreshing.value && !statusesReady.value);
@@ -444,6 +447,19 @@ async function refreshRelatedStatuses(updates: readonly WorkspaceChangesSnapshot
         .filter(Boolean).join('\n');
     }
   }
+}
+
+function beginDiscard(targets: readonly GitDiscardTarget[]) {
+  if (busy.value || loading.value) {
+    return;
+  }
+  busy.value = true;
+  discardTargets.value = targets;
+}
+
+function closeDiscard() {
+  discardTargets.value = undefined;
+  busy.value = false;
 }
 
 async function refresh() {
@@ -881,6 +897,7 @@ onUnmounted(() => {
                 :loading="loading"
                 @select="(projectId, file) => selectFile(projectId, file, false)"
                 @index="index(false, $event)"
+                @discard="beginDiscard"
               />
             </template><template #second>
               <workspace-change-list
@@ -1015,6 +1032,13 @@ onUnmounted(() => {
       />
     </section>
   </main>
+  <git-discard-dialog
+    v-if="discardTargets"
+    :git="app.gitService"
+    :targets="discardTargets"
+    :refresh="refresh"
+    @close="closeDiscard"
+  />
 </template>
 <style scoped lang="less">
 .workspace-page {
