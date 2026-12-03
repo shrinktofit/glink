@@ -15,6 +15,7 @@ import {
   type FileDiffResponse,
   type GitFileChange,
   type WorktreeStatus,
+  type GitCommitInput,
 } from '@glink/protocol/git';
 import { GitRepoService } from '../../git/git-repo-service.ts';
 import GitOperationBar from '../git/git-operation-bar.vue';
@@ -734,7 +735,7 @@ async function index(staged: boolean, targets: readonly WorkspaceIndexTarget[]) 
   }
 }
 
-async function commit(projectIds: string[], message: string, amend: boolean) {
+async function commit(projectIds: string[], input: GitCommitInput) {
   busy.value = true;
   refreshController?.abort();
   relatedStatusController?.abort();
@@ -743,8 +744,7 @@ async function commit(projectIds: string[], message: string, amend: boolean) {
   try {
     result.value = await service.commit(workspace.value.id, {
       projectIds,
-      message,
-      amend,
+      ...input,
       expected: statuses.value.map((status) => ({
         projectId: status.projectId,
         head: status.head,
@@ -753,7 +753,7 @@ async function commit(projectIds: string[], message: string, amend: boolean) {
       })),
     });
     if (!result.value.failed) {
-      commitForm.value!.clear();
+      commitForm.value!.finishSubmission(!!input.noEdit);
     }
     await refresh();
   } catch (cause: unknown) {

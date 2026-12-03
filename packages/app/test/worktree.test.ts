@@ -267,6 +267,45 @@ describe('Worktree HTTP operations against real Git repositories', () => {
     expect(await readFile(join(repoPath, 'file.txt'), 'utf8')).toBe('keep unstaged\n');
   });
 
+  it('appends staged changes without a message and preserves the original message', async () => {
+    /// @case Append an indexed edit while a different edit remains in the working file.
+    /// @expect Replace HEAD, preserving its message, author, parents and unstaged edits.
+    await git('commit', '--amend', '-m', 'Original title\n\nOriginal description');
+    const message = await git('log', '-1', '--format=%B');
+    const author = await git('log', '-1', '--format=%an%x00%ae%x00%aI');
+    await writeFile(join(repoPath, 'file.txt'), 'staged\n');
+    await post(gitIndexPath, { path: 'file.txt', action: 'stage' });
+    await writeFile(join(repoPath, 'file.txt'), 'keep unstaged\n');
+    const previous = await git('rev-parse', 'HEAD');
+    await post(gitCommitPath, { amend: true, noEdit: true });
+    expect(await git('rev-parse', 'HEAD')).not.toBe(previous);
+    expect(await git('rev-list', '--count', 'HEAD')).toBe('1');
+    expect(await git('log', '-1', '--format=%B')).toBe(message);
+    expect(await git('log', '-1', '--format=%an%x00%ae%x00%aI')).toBe(author);
+    expect(await git('show', 'HEAD:file.txt')).toBe('staged');
+    expect(await readFile(join(repoPath, 'file.txt'), 'utf8')).toBe('keep unstaged\n');
+  });
+
+  it('rejects append without staged changes or without amend', async () => {
+    /// @case Append is requested with an empty index, or no-edit is requested for a new commit.
+    /// @expect Reject both requests without changing HEAD or absorbing the working copy.
+    const before = await git('rev-parse', 'HEAD');
+    await writeFile(join(repoPath, 'file.txt'), 'unstaged\n');
+    for (const [input, status] of [
+      [{ amend: true, noEdit: true }, 409],
+      [{ amend: false, noEdit: true, message: 'Ignored' }, 400],
+    ] as const) {
+      const response = await fetch(`${origin}${gitCommitPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repoPath, ...input }),
+      });
+      expect(response.status).toBe(status);
+    }
+    expect(await git('rev-parse', 'HEAD')).toBe(before);
+    expect(await readFile(join(repoPath, 'file.txt'), 'utf8')).toBe('unstaged\n');
+  });
+
   it('can stage and unstage before the first commit without deleting files', async () => {
     /// @case A repository without HEAD stages a new file and edits it before unstaging.
     /// @expect Unstage removes only the index entry and leaves the latest working content intact.

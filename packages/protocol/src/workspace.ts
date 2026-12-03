@@ -1,4 +1,10 @@
-import type { ChangesSnapshot, GitCommit, GitRevision, WorktreeStatus } from './git.js';
+import type {
+  ChangesSnapshot,
+  GitCommit,
+  GitCommitInput,
+  GitRevision,
+  WorktreeStatus,
+} from './git.ts';
 
 export const glinkStatePath = '/api/glink/state';
 export const workspacesPath = '/api/workspaces';
@@ -122,17 +128,15 @@ export interface WorkspaceCommit extends GitCommit {
   projectId: string;
 }
 
-export interface WorkspaceCommitInput {
+export type WorkspaceCommitInput = GitCommitInput & {
   projectIds: string[];
-  message: string;
-  amend?: boolean;
   expected: Array<{
     projectId: string;
     head?: string;
     baselineCommit?: string;
     indexFingerprint: string;
   }>;
-}
+};
 
 export interface WorkspaceCommitResult {
   committed: Array<{ projectId: string; sha: string }>;

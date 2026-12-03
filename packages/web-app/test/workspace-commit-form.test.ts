@@ -74,7 +74,9 @@ describe('Workspace commit follows Outline selection', () => {
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
     expect(wrapper.get('button[type="submit"]').text()).toBe('Commit');
     await wrapper.get('form').trigger('submit');
-    expect(wrapper.emitted('submit')).toEqual([[['alpha'], 'Update alpha', false]]);
+    expect(wrapper.emitted('submit')).toEqual([
+      [['alpha'], { message: 'Update alpha', amend: false }],
+    ]);
     expect(wrapper.find('dialog').exists()).toBe(false);
   });
 
@@ -109,7 +111,7 @@ describe('Workspace commit follows Outline selection', () => {
       .filter((entry) => entry.element.checked)).toHaveLength(2);
     await wrapper.get('dialog button.primary').trigger('click');
     expect(wrapper.emitted('submit')).toEqual([
-      [['alpha', 'beta'], 'Update selected projects', false],
+      [['alpha', 'beta'], { message: 'Update selected projects', amend: false }],
     ]);
     await wrapper.setProps({ busy: true });
     expect(wrapper.get<HTMLButtonElement>('dialog button.primary').element.disabled).toBe(true);
@@ -128,12 +130,12 @@ describe('Workspace commit follows Outline selection', () => {
     await wrapper.get('[aria-label="Commit mode"]').trigger('click');
     await flushPromises();
     await wrapper.findAll('[role="menuitemradio"]')
-      .find((entry) => entry.text() === 'Amend')!.trigger('click');
+      .find((entry) => entry.text() === 'Amend mode')!.trigger('click');
     await wrapper.get('input').setValue('Revised summary');
     expect(wrapper.get('button[type="submit"]').text()).toBe('Amend');
     await wrapper.get('form').trigger('submit');
     expect(wrapper.emitted('submit')).toEqual([
-      [['alpha'], 'Revised summary\n\nPrevious description', true],
+      [['alpha'], { message: 'Revised summary\n\nPrevious description', amend: true }],
     ]);
     await wrapper.setProps({ selected: ['alpha', 'beta'] });
     expect(wrapper.get('button[type="submit"]').text()).toBe('Amend');
@@ -151,7 +153,7 @@ describe('Workspace commit follows Outline selection', () => {
     await wrapper.get('[aria-label="Commit mode"]').trigger('click');
     await flushPromises();
     const amend = wrapper.findAll<HTMLButtonElement>('[role="menuitemradio"]')
-      .find((entry) => entry.text() === 'Amend')!;
+      .find((entry) => entry.text() === 'Amend mode')!;
     expect(amend.element.disabled).toBe(true);
     expect(wrapper.find(`[data-reason="${baselineBlocked}"]`).exists()).toBe(true);
   });
@@ -164,7 +166,10 @@ describe('Workspace commit follows Outline selection', () => {
     await wrapper.get('form').trigger('submit');
     await wrapper.get('dialog').findAll('input')[1].setValue(false);
     await wrapper.get('dialog button.primary').trigger('click');
-    expect(wrapper.emitted('submit')![0]).toEqual([['alpha'], 'Batch change', false]);
+    expect(wrapper.emitted('submit')![0]).toEqual([
+      ['alpha'],
+      { message: 'Batch change', amend: false },
+    ]);
     await wrapper.get('dialog button[data-cancel]').trigger('click');
     await wrapper.get('form').trigger('submit');
     await wrapper.get('dialog button.primary').trigger('click');
@@ -178,6 +183,45 @@ describe('Workspace commit follows Outline selection', () => {
     expect(wrapper.get('dialog [role="alert"]').text()).toBe('beta: Commit hook rejected');
     expect(wrapper.get('dialog').findAll<HTMLInputElement>('input')[0].element.disabled).toBe(true);
     await wrapper.get('dialog button.primary').trigger('click');
-    expect(wrapper.emitted('submit')![2]).toEqual([['beta'], 'Batch change', false]);
+    expect(wrapper.emitted('submit')![2]).toEqual([
+      ['beta'],
+      { message: 'Batch change', amend: false },
+    ]);
+  });
+
+  it('separates mode selection from appending without using the draft message', async () => {
+    /// @case The user has a draft, opens the split menu and appends the index to HEAD.
+    /// @expect Label modes, mark the active choice and append without using or clearing the draft.
+    const wrapper = openForm();
+    await wrapper.get('input').setValue('Draft for the next commit');
+    await wrapper.get('[aria-label="Commit mode"]').trigger('click');
+    await flushPromises();
+    const modes = wrapper.findAll('[role="menuitemradio"]');
+    expect(modes.map((entry) => entry.text())).toEqual(['Commit mode', 'Amend mode']);
+    expect(modes.map((entry) => entry.attributes('aria-checked'))).toEqual(['true', 'false']);
+    expect(wrapper.find('[role="separator"]').exists()).toBe(true);
+    const append = wrapper.findAll('[role="menuitem"]')
+      .find((entry) => entry.text() === 'Append to last commit')!;
+    await append.trigger('click');
+    expect(wrapper.emitted('submit')).toEqual([[['alpha'], { amend: true, noEdit: true }]]);
+    expect(wrapper.get<HTMLInputElement>('input').element.value).toBe('Draft for the next commit');
+  });
+
+  it('disables append for an empty index, a protected baseline or multiple projects', async () => {
+    /// @case The current scope cannot append because it is empty, protected or spans projects.
+    /// @expect Disable the action with a reason rather than using the draft to make it eligible.
+    for (const selected of [['gamma'], ['beta'], ['alpha', 'beta']]) {
+      const wrapper = openForm(selected);
+      await wrapper.get('input').setValue('Draft is not an append message');
+      await wrapper.get('[aria-label="Commit mode"]').trigger('click');
+      await flushPromises();
+      const append = wrapper.findAll<HTMLButtonElement>('[role="menuitem"]')
+        .find((entry) => entry.text() === 'Append to last commit')!;
+      expect(append.element.disabled).toBe(true);
+      expect(wrapper.get('.append-reason').attributes('data-reason')).toBeTruthy();
+      await append.trigger('click');
+      expect(wrapper.emitted('submit')).toBeUndefined();
+      wrapper.unmount();
+    }
   });
 });

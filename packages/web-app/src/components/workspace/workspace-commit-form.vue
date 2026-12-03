@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
 import { VTooltip } from 'vuetify/components/VTooltip';
+import type { GitCommitInput } from '@glink/protocol/git';
 import type {
   WorkspaceCommitResult,
   WorkspaceDocument,
@@ -22,7 +23,7 @@ const props = defineProps<{
   result?: WorkspaceCommitResult;
   error?: string;
 }>();
-const emit = defineEmits<{ submit: [projectIds: string[], message: string, amend: boolean] }>();
+const emit = defineEmits<{ submit: [projectIds: string[], input: GitCommitInput] }>();
 const message = ref('');
 const description = ref('');
 const amend = ref(false);
@@ -58,6 +59,10 @@ const blockedReason = computed(() => props.loading
   : amend.value
     ? amendBlockedReason.value
     : projects.value.length === 1 ? candidates.value[0]?.blockedReason : undefined);
+const appendBlockedReason = computed(() => props.loading
+  ? t('workspace.refreshingStatus')
+  : amendBlockedReason.value
+    ?? (candidates.value[0]?.stagedCount ? undefined : t('git.noStagedChanges')));
 const label = computed(() => amend.value
   ? t('git.amend')
   : eligible.value.length > 1
@@ -93,6 +98,14 @@ function chooseMode(isAmend: boolean) {
   menu.value = false;
 }
 
+function append() {
+  if (props.busy || appendBlockedReason.value) {
+    return;
+  }
+  menu.value = false;
+  emit('submit', [projects.value[0].id], { amend: true, noEdit: true });
+}
+
 watch(amend, (enabled) => {
   const previous = props.statuses.find((status) => status.projectId === props.selected[0]);
   if (enabled && !message.value && previous?.headMessage) {
@@ -111,7 +124,10 @@ function submit() {
     confirmation.value = { ids: [...props.selected], message: fullMessage.value };
     return;
   }
-  emit('submit', eligible.value.map((candidate) => candidate.id), fullMessage.value, amend.value);
+  emit('submit', eligible.value.map((candidate) => candidate.id), {
+    message: fullMessage.value,
+    amend: amend.value,
+  });
 }
 
 function confirm(ids: string[]) {
@@ -124,18 +140,21 @@ function confirm(ids: string[]) {
     return;
   }
   submitted.value = true;
-  emit('submit', ids, confirmation.value.message, false);
+  emit('submit', ids, { message: confirmation.value.message, amend: false });
 }
 
-function clear() {
-  message.value = '';
-  description.value = '';
+function finishSubmission(keepDraft = false) {
+  if (!keepDraft) {
+    message.value = '';
+    description.value = '';
+  }
   amend.value = false;
+  menu.value = false;
   confirmation.value = undefined;
   submitted.value = false;
 }
 
-defineExpose({ clear, chooseMode });
+defineExpose({ finishSubmission, chooseMode });
 </script>
 
 <template>
@@ -216,7 +235,11 @@ defineExpose({ clear, chooseMode });
               :aria-checked="!amend"
               @click="chooseMode(false)"
             >
-              {{ t('git.commit') }}
+              <span
+                class="mode-mark"
+                aria-hidden="true"
+              ><span class="mode-radio" /></span>
+              {{ t('git.commitMode') }}
             </button>
             <v-tooltip
               :text="amendBlockedReason"
@@ -235,7 +258,40 @@ defineExpose({ clear, chooseMode });
                     :aria-checked="amend"
                     :disabled="loading || !!amendBlockedReason"
                     @click="chooseMode(true)"
-                  >{{ t('git.amend') }}</button>
+                  >
+                    <span
+                      class="mode-mark"
+                      aria-hidden="true"
+                    ><span class="mode-radio" /></span>
+                    {{ t('git.amendMode') }}
+                  </button>
+                </span>
+              </template>
+            </v-tooltip>
+            <hr role="separator">
+            <v-tooltip
+              :text="appendBlockedReason"
+              :disabled="!appendBlockedReason"
+              location="top"
+            >
+              <template #activator="{ props: tooltipProps }">
+                <span
+                  v-bind="tooltipProps"
+                  class="append-reason"
+                  :data-reason="appendBlockedReason"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    :disabled="busy || !!appendBlockedReason"
+                    @click="append"
+                  >
+                    <span
+                      class="mode-mark"
+                      aria-hidden="true"
+                    />
+                    {{ t('git.appendToLastCommit') }}
+                  </button>
                 </span>
               </template>
             </v-tooltip>
@@ -268,6 +324,13 @@ textarea { resize: vertical; max-height: 12em; }
   padding: .4em .5em;
 }
 .mode-toggle svg { display: block; width: 16px; height: 16px; }
-.mode-reason { display: block; }
+.mode-reason, .append-reason { display: block; }
+.mode-mark { display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; margin-right: 8px; flex-shrink: 0; }
+.mode-radio { display: grid; place-items: center; width: 11px; height: 11px;
+  border: 1px solid currentColor; border-radius: 50%; }
+.command-menu [aria-checked='true'] .mode-radio::after {
+  content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor;
+}
 .command-menu [aria-checked='true'] { color: var(--accent); background: var(--selected); }
 </style>

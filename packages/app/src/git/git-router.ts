@@ -20,6 +20,7 @@ import {
   gitOperationInputSchema,
   gitOperationMessageSchema,
   gitDiscardInputSchema,
+  gitCommitInputSchema,
   gitSquashTargetSchema,
   gitSquashInputSchema,
   type GitOperationEvent,
@@ -369,11 +370,13 @@ export function createGitRouter(hosting: GitHostingService, tasks: RequestTasks)
 
   router.post('/commit', async (c) => {
     const body = await gitInput(c);
-    if (typeof body.message !== 'string' || !body.message.trim()
-      || typeof body.amend !== 'boolean') {
-      throw new HTTPException(400, { message: 'message and amend are required.' });
+    const input = gitCommitInputSchema.safeParse(body);
+    if (!input.success) {
+      throw new HTTPException(400, {
+        message: 'Enter a commit message or append to the last commit.',
+      });
     }
-    await commitWorktree(body.repoPath, { message: body.message, amend: body.amend });
+    await commitWorktree(body.repoPath, input.data);
     return c.json({});
   });
 

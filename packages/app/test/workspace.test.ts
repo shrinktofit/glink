@@ -2012,6 +2012,51 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     expect(await git(c, 'diff')).toContain('+change 2');
   }, 60000);
 
+  it('appends one project, preserving its message and amend protections', async () => {
+    /// @case Append above baseline, then retry with stale, baseline and multi-project targets.
+    /// @expect Preserve the original message and unstaged work; reject all invalid targets.
+    const a = await repository('append-a');
+    const b = await repository('append-b');
+    const workspace = await create([a, b]);
+    const [project, other] = workspace.projects;
+    const route = `workspaces/${workspace.id}`;
+    await git(a, 'commit', '--allow-empty', '-m', 'Original title\n\nOriginal body');
+    await git(b, 'commit', '--allow-empty', '-m', 'Other title');
+    await writeFile(join(a, 'file.txt'), 'staged\n');
+    await stage(workspace, project.id);
+    await writeFile(join(a, 'file.txt'), 'keep unstaged\n');
+    const expected = await request<WorkspaceProjectStatus[]>(`${route}/status`);
+    const input = {
+      projectIds: [project.id],
+      amend: true,
+      noEdit: true,
+      expected,
+    };
+    const result = await request<WorkspaceCommitResult>(`${route}/commit`, 'POST', input);
+    expect(result.failed).toBeUndefined();
+    expect(result.committed.map((entry) => entry.projectId)).toEqual([project.id]);
+    expect(await git(a, 'log', '-1', '--format=%B')).toBe('Original title\n\nOriginal body');
+    expect(await git(a, 'rev-parse', 'HEAD^')).toBe(project.baseline!.commit);
+    expect(await git(a, 'show', 'HEAD:file.txt')).toBe('staged');
+    expect(await readFile(join(a, 'file.txt'), 'utf8')).toBe('keep unstaged\n');
+    expect(await git(b, 'log', '-1', '--format=%B')).toBe('Other title');
+    await request(`${route}/commit`, 'POST', input, 409);
+    await request(`${route}/commit`, 'POST', {
+      ...input,
+      projectIds: [project.id, other.id],
+      expected: await request<WorkspaceProjectStatus[]>(`${route}/status`),
+    }, 409);
+    await git(a, 'reset', '--hard', project.baseline!.commit);
+    await writeFile(join(a, 'file.txt'), 'cannot amend baseline\n');
+    await stage(workspace, project.id);
+    await request(`${route}/commit`, 'POST', {
+      ...input,
+      expected: await request<WorkspaceProjectStatus[]>(`${route}/status`),
+    }, 409);
+    expect(await git(a, 'rev-parse', 'HEAD')).toBe(project.baseline!.commit);
+    expect(await git(a, 'diff', '--cached')).toContain('+cannot amend baseline');
+  }, 60000);
+
   it('requires a strict base ancestor independently of the amend selection limit', async () => {
     /// @case Selected projects can be at, before, after or divergent from their bases.
     /// @expect Every project must pass ancestry validation before the separate one-project rule.

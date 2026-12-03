@@ -268,11 +268,13 @@ export class GitIndexTransaction {
       }
       throw new GitSubmoduleDirtyError(blocked);
     }
+    if (input.noEdit && !state.staged.length) {
+      throw new HTTPException(409, { message: 'There are no staged changes to append.' });
+    }
     await runGit(this.repoPath, [
       'commit',
       ...(input.amend ? ['--amend'] : []),
-      '-m',
-      input.message,
+      ...(input.noEdit ? ['--no-edit'] : ['-m', input.message]),
     ]);
   }
 

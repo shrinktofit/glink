@@ -205,10 +205,19 @@ export const gitIndexSelectionInputSchema = z.object({
 
 export type GitIndexSelectionInput = z.infer<typeof gitIndexSelectionInputSchema>;
 
-export interface GitCommitInput {
-  message: string;
-  amend: boolean;
-}
+export const gitCommitInputSchema = z.union([
+  z.object({
+    message: z.string().refine((message) => !!message.trim()),
+    amend: z.boolean().optional(),
+    noEdit: z.literal(false).optional(),
+  }),
+  z.object({
+    amend: z.literal(true),
+    noEdit: z.literal(true),
+  }),
+]);
+
+export type GitCommitInput = z.infer<typeof gitCommitInputSchema>;
 
 export interface GitCommit {
   sha: string;

@@ -1,6 +1,6 @@
 import { runGit } from '../git/run-git.ts';
 import { relative } from 'node:path';
-import { GitIndexAction, type GitCommit } from '@glink/protocol/git';
+import { GitIndexAction, gitCommitInputSchema, type GitCommit } from '@glink/protocol/git';
 import {
   WorkspaceConnectionKind,
   type WorkspaceCommit,
@@ -94,15 +94,17 @@ export async function commitWorkspace(
   id: string,
   input: WorkspaceCommitInput,
 ) {
+  const parsed = gitCommitInputSchema.safeParse(input);
   if (
     !Array.isArray(input.projectIds)
     || !Array.isArray(input.expected)
-    || typeof input.message !== 'string'
-    || !input.message.trim()
-    || (input.amend !== undefined && typeof input.amend !== 'boolean')
+    || !parsed.success
   ) {
-    throw new WorkspaceError('Select projects and enter a commit message.');
+    throw new WorkspaceError(
+      'Select projects and enter a commit message or append to the last commit.',
+    );
   }
+  const commit = parsed.data;
   const document = await store.get(id);
   const selected = new Set<string>(input.projectIds);
   const snapshots = new Map<string, WorkspaceProjectStatus>();
@@ -123,7 +125,7 @@ export async function commitWorkspace(
       !expected
       || status.head !== expected.head
       || status.indexFingerprint !== expected.indexFingerprint
-      || (input.amend && status.baselineCommit !== expected.baselineCommit)
+      || (commit.amend && status.baselineCommit !== expected.baselineCommit)
     ) {
       throw new WorkspaceError(
         `${project.name} changed. Refresh and review its staged changes.`,
@@ -132,7 +134,7 @@ export async function commitWorkspace(
     }
     snapshots.set(projectId, status);
   }
-  if (input.amend) {
+  if (commit.amend) {
     // Per-project rules apply to every selection independently of the current count limit.
     for (const [projectId, status] of snapshots) {
       if (status.amendBlockedReason) {
@@ -181,7 +183,7 @@ export async function commitWorkspace(
             throw blockedPointer;
           }
           if (current.head !== before.head || current.indexFingerprint !== before.indexFingerprint
-            || (input.amend && current.baselineCommit !== before.baselineCommit)) {
+            || (commit.amend && current.baselineCommit !== before.baselineCommit)) {
             throw new WorkspaceError(`${project.name} changed during the workspace commit.`, 409);
           }
           for (const edge of document.connections.filter(
@@ -209,14 +211,16 @@ export async function commitWorkspace(
             }
             await index.change(path, GitIndexAction.stage, blockers);
           }
-          if (!input.amend && !(await index.readChanges()).staged.length) {
+          if (!commit.amend && !(await index.readChanges()).staged.length) {
             result.skipped.push(projectId);
             return;
           }
-          await index.commit({
-            message: input.message.trim(),
-            amend: input.amend ?? false,
-          });
+          await index.commit(commit.noEdit
+            ? commit
+            : {
+              ...commit,
+              message: commit.message.trim(),
+            });
           const sha = (await runGit(project.worktreePath, ['rev-parse', 'HEAD'])).trim();
           result.committed.push({ projectId, sha });
         }));
