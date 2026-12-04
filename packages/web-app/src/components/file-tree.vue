@@ -141,7 +141,7 @@ watch(currentFile, (path) => {
 }, { immediate: true });
 
 watch([currentFile, () => props.revealSelection], async ([path, reveal]) => {
-  if (!path || !reveal) {
+  if (!path || !reveal || !allPaths.value.includes(path)) {
     return;
   }
   const segments = path.split('/');
@@ -151,7 +151,8 @@ watch([currentFile, () => props.revealSelection], async ([path, reveal]) => {
     setExpanded(ancestors, true);
   }
   await nextTick();
-  const entry = tree.value?.querySelector<HTMLElement>('[data-current="true"]');
+  const index = rows.value.findIndex((row) => row.node.path === path);
+  const entry = tree.value?.querySelectorAll<HTMLElement>('.tree-row')[index];
   entry?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }, { immediate: true, flush: 'post' });
 
