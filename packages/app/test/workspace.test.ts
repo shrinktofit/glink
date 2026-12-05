@@ -25,6 +25,7 @@ import {
   type WorktreeDeletionPlan,
   type WorktreeDeletionEvent,
   type WorktreePreflightEvent,
+  type WorkspaceWorktreeDeletionInspection,
 } from '@glink/protocol/git';
 import { parse } from 'yaml';
 import {
@@ -924,6 +925,289 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     expect(result.deleted).toHaveLength(1);
     await expect(lstat(target)).rejects.toMatchObject({ code: 'ENOENT' });
   }, 20000);
+
+  it('blocks other workspaces and disconnects current workspace dependencies', async () => {
+    /// @case Two linked worktrees depend on one another; another workspace also uses the second.
+    /// @expect Block shared checkout deletion; after removing that reference, detach local edges.
+    const main = await repository('batch-main');
+    const first = join(directory, 'batch-first');
+    const second = join(directory, 'batch-second');
+    await git(main, 'worktree', 'add', '-b', 'batch-first', first);
+    await git(main, 'worktree', 'add', '-b', 'batch-second', second);
+    const workspace = await create([first, second], [{ fromPath: first, toPath: second }]);
+    const shared = await request<WorkspaceDocument>('workspaces', 'POST', {
+      name: 'Shared work',
+      worktreePaths: [second],
+    });
+    const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+      `workspaces/${workspace.id}/worktree-deletion`,
+    );
+    expect(inspection.candidates).toHaveLength(2);
+    expect(inspection.candidates.every((candidate) =>
+      !candidate.error && candidate.worktrees.every((target) => !target.main && !target.changes)))
+      .toBe(true);
+    expect(inspection.candidates.find((candidate) =>
+      candidate.path === second.replaceAll('\\', '/'))?.references
+      .map((reference) => reference.workspaceId).sort()).toEqual([workspace.id, shared.id].sort());
+    await request(`workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+      token: inspection.token,
+      worktreePaths: [second],
+    }, 409);
+    await request(`workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+      token: inspection.token,
+      worktreePaths: [first, second],
+    }, 409);
+    await request(`workspaces/${shared.id}`, 'DELETE');
+    const refreshed = await request<WorkspaceWorktreeDeletionInspection>(
+      `workspaces/${workspace.id}/worktree-deletion`,
+    );
+    const childPlan = await request<WorktreeDeletionPlan>(
+      `workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: refreshed.token,
+        worktreePaths: [second],
+      },
+    );
+    expect((await executeDeletion(childPlan.token)).some((event) =>
+      'result' in event && event.result.deleted.length === 1)).toBe(true);
+    const remaining = await request<WorkspaceDocument>(`workspaces/${workspace.id}`);
+    expect(remaining.projects).toHaveLength(1);
+    expect(remaining.connections).toEqual([]);
+    const plan = await request<WorktreeDeletionPlan>(
+      `workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: refreshed.token,
+        worktreePaths: [first, first],
+      },
+    );
+    expect(plan.worktrees).toHaveLength(1);
+    const events = await executeDeletion(plan.token);
+    const result = events.find((event) => 'result' in event);
+    expect(result && 'result' in result && result.result.deleted).toHaveLength(1);
+    expect((await request<WorkspaceDocument>(`workspaces/${workspace.id}`)).projects).toEqual([]);
+    expect(await git(main, 'branch', '--list', 'batch-*')).toContain('batch-first');
+    await request(`workspaces/${workspace.id}?onlyIfEmpty=true`, 'DELETE');
+    const catalog = await request<GlinkCatalog>('glink/state');
+    expect(catalog.workspaces).toEqual([]);
+  }, 30000);
+
+  it('rejects new dirty changes after workspace deletion inspection', async () => {
+    /// @case The confirmation lists a clean linked checkout; a file changes before execution.
+    /// @expect Require fresh confirmation, retain files and refuse removal of a nonempty workspace.
+    const main = await repository('batch-main');
+    const linked = join(directory, 'batch-linked');
+    await git(main, 'worktree', 'add', '-b', 'batch-linked', linked);
+    const workspace = await create([linked]);
+    const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+      `workspaces/${workspace.id}/worktree-deletion`,
+    );
+    await writeFile(join(linked, 'file.txt'), 'new unsaved work\n');
+    const plan = await request<WorktreeDeletionPlan>(
+      `workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: inspection.token,
+        worktreePaths: [linked],
+      },
+    );
+    await request('worktree-deletion/execute', 'POST', { token: plan.token }, 409);
+    expect(await readFile(join(linked, 'file.txt'), 'utf8')).toBe('new unsaved work\n');
+    await request(`workspaces/${workspace.id}?onlyIfEmpty=true`, 'DELETE', undefined, 409);
+    expect((await request<WorkspaceDocument>(`workspaces/${workspace.id}`)).projects).toHaveLength(1);
+  }, 30000);
+
+  it('deinitializes a selected submodule while preserving its parent and Git history', async () => {
+    /// @case Select a submodule on its own, leaving its parent outside the deletion scope.
+    /// @expect Use Git deinit, preserve the Git database and remove only that workspace project.
+    const source = await repository('single-submodule-source');
+    const parent = await repository('single-submodule-parent');
+    await git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', source, 'child');
+    await git(parent, 'commit', '-am', 'Add child');
+    const child = join(parent, 'child');
+    const gitDir = await git(child, 'rev-parse', '--absolute-git-dir');
+    const head = await git(child, 'rev-parse', 'HEAD');
+    const workspace = await create([parent]);
+    const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+      `workspaces/${workspace.id}/worktree-deletion`,
+    );
+    const plan = await request<WorktreeDeletionPlan>(
+      `workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: inspection.token,
+        worktreePaths: [child],
+      },
+    );
+    const result = await request<{ deleted: string[]; failed?: unknown }>(
+      'worktree-deletion/execute', 'POST', { token: plan.token },
+    );
+    expect(result.failed).toBeUndefined();
+    expect(result.deleted).toHaveLength(1);
+    await expect(lstat(child)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await git(gitDir, 'cat-file', '-t', head)).toBe('commit');
+    expect(await readFile(join(parent, 'file.txt'), 'utf8')).toBe('base\n');
+    const remaining = await request<WorkspaceDocument>(`workspaces/${workspace.id}`);
+    expect(remaining.projects).toHaveLength(1);
+    expect(remaining.connections).toEqual([]);
+  }, 30000);
+
+  it('deduplicates submodule roots and deletes children before their parent', async () => {
+    /// @case A workspace discovers both a parent repository and its checked-out submodule.
+    /// @expect Offer independent tree nodes and delete the child only once before its parent.
+    const source = await repository('batch-source');
+    const parent = await repository('batch-parent');
+    await git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', source, 'child');
+    await git(parent, 'commit', '-am', 'Add child');
+    const workspace = await create([parent]);
+    const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+      `workspaces/${workspace.id}/worktree-deletion`,
+    );
+    expect(inspection.candidates).toHaveLength(2);
+    expect(inspection.candidates.every((candidate) => candidate.projectNames.length === 1))
+      .toBe(true);
+    expect(inspection.candidates.every((candidate) => candidate.worktrees.length === 1)).toBe(true);
+    expect(inspection.candidates.map((candidate) => candidate.references.length)).toEqual([1, 1]);
+    const submodule = inspection.candidates.flatMap((candidate) => candidate.worktrees)
+      .find((target) => target.path.replaceAll('\\', '/').endsWith('/child'))!;
+    expect(submodule.submoduleParent?.replaceAll('\\', '/')).toBe(parent.replaceAll('\\', '/'));
+    const plan = await request<WorktreeDeletionPlan>(
+      `workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: inspection.token,
+        worktreePaths: inspection.candidates.map((candidate) => candidate.path),
+      },
+    );
+    expect(plan.worktrees[0].path.replaceAll('\\', '/')).toMatch(/\/child$/);
+    const result = await request<{ deleted: string[]; remaining: string[] }>(
+      'worktree-deletion/execute', 'POST', { token: plan.token },
+    );
+    expect(result.deleted).toHaveLength(2);
+    expect(result.remaining).toEqual([]);
+    expect(await git(source, 'rev-parse', '--verify', 'HEAD')).toBeTruthy();
+  }, 30000);
+
+  it('reviews nested independent worktrees and removes every Git registration child first',
+    async () => {
+      /// @case A linked tree contains two independent linked trees, one with nested submodules.
+      /// @expect Keep five independent nodes and remove each contained worktree once via Git.
+      const externalSource = await repository('external-source');
+      const engineSource = await repository('engine-source');
+      await git(
+        engineSource,
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        'add',
+        externalSource,
+        'external',
+      );
+      await git(engineSource, 'commit', '-am', 'Add external');
+      const helixSource = await repository('helix-source');
+      await git(
+        helixSource,
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        'add',
+        engineSource,
+        'engine',
+      );
+      await git(helixSource, 'commit', '-am', 'Add engine');
+      const outerSource = await repository('outer-source');
+      const thymeSource = await repository('thyme-source');
+      const outer = join(directory, 'outer');
+      const helix = join(outer, '.dev', 'helix');
+      const thyme = join(outer, '.dev', 'thyme');
+      await git(outerSource, 'worktree', 'add', '-b', 'outer', outer);
+      await git(helixSource, 'worktree', 'add', '--detach', helix);
+      await git(
+        helix,
+        '-c',
+        'protocol.file.allow=always',
+        'submodule',
+        'update',
+        '--init',
+        '--recursive',
+      );
+      await git(helix, 'commit', '--allow-empty', '-m', 'Only in this checkout');
+      await git(thymeSource, 'worktree', 'add', '-b', 'thyme', thyme);
+      await writeFile(join(thyme, 'file.txt'), 'Keep this draft\n');
+      const workspace = await create([outer, helix, thyme]);
+      const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+        `workspaces/${workspace.id}/worktree-deletion`,
+      );
+      expect(inspection.candidates).toHaveLength(5);
+      expect(inspection.candidates.every((candidate) => !candidate.error)).toBe(true);
+      expect(inspection.candidates.find((candidate) =>
+        candidate.path === thyme.replaceAll('\\', '/'))?.worktrees[0].changes).toBe(true);
+      const helixCandidate = inspection.candidates.find((candidate) =>
+        candidate.path === helix.replaceAll('\\', '/'))!;
+      expect(helixCandidate.projectNames).toEqual(['helix']);
+      expect(helixCandidate.worktrees).toHaveLength(1);
+      expect(helixCandidate.references).toHaveLength(1);
+      expect(helixCandidate.worktrees.find((target) =>
+        target.path.replaceAll('\\', '/') === helix.replaceAll('\\', '/'))?.survivingRefs)
+        .toEqual([]);
+      const containingPlan = await request<WorktreeDeletionPlan>(`workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: inspection.token,
+        worktreePaths: [outer],
+      });
+      expect(containingPlan.worktrees).toHaveLength(5);
+      expect(await readFile(join(thyme, 'file.txt'), 'utf8')).toBe('Keep this draft\n');
+      await git(thymeSource, 'worktree', 'lock', thyme);
+      const blocked = await request<WorkspaceWorktreeDeletionInspection>(
+        `workspaces/${workspace.id}/worktree-deletion`,
+      );
+      expect(blocked.candidates.find((candidate) =>
+        candidate.path === outer.replaceAll('\\', '/'))?.error).toBeUndefined();
+      expect(blocked.candidates.find((candidate) =>
+        candidate.path === thyme.replaceAll('\\', '/'))?.error).toContain('锁定');
+      await request(`workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+        token: blocked.token,
+        worktreePaths: [outer],
+      }, 409);
+      await git(thymeSource, 'worktree', 'unlock', thyme);
+      const plan = await request<WorktreeDeletionPlan>(
+        `workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+          token: inspection.token,
+          worktreePaths: inspection.candidates.map((candidate) => candidate.path).reverse(),
+        },
+      );
+      expect(plan.worktrees).toHaveLength(5);
+      expect(plan.worktrees.at(-1)?.path.replaceAll('\\', '/'))
+        .toBe(outer.replaceAll('\\', '/'));
+      expect(plan.worktrees.findIndex((target) => target.path.endsWith('external')))
+        .toBeLessThan(plan.worktrees.findIndex((target) => target.path.endsWith('engine')));
+      const result = await request<{ deleted: string[]; remaining: string[]; failed?: unknown }>(
+        'worktree-deletion/execute', 'POST', { token: plan.token },
+      );
+      expect(result.failed).toBeUndefined();
+      expect(result.deleted).toHaveLength(5);
+      expect(new Set(result.deleted).size).toBe(5);
+      expect(result.remaining).toEqual([]);
+      for (const source of [outerSource, helixSource, thymeSource]) {
+        expect((await git(source, 'worktree', 'list', '--porcelain'))
+          .split('\n').filter((line) => line.startsWith('worktree '))).toHaveLength(1);
+        expect(await git(source, 'rev-parse', '--verify', 'HEAD')).toBeTruthy();
+      }
+      expect((await request<WorkspaceDocument>(`workspaces/${workspace.id}`)).projects).toEqual([]);
+    },
+    60000,
+  );
+
+  it('keeps locked candidates visible and rejects unreviewed paths', async () => {
+    /// @case A workspace has a locked checkout and another clean checkout.
+    /// @expect Explain the locked item and reject an unreviewed root without deleting anything.
+    const main = await repository('batch-main');
+    const linked = join(directory, 'batch-linked');
+    await git(main, 'worktree', 'add', '-b', 'batch-linked', linked);
+    const workspace = await create([main, linked]);
+    await git(main, 'worktree', 'lock', linked);
+    const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+      `workspaces/${workspace.id}/worktree-deletion`,
+    );
+    expect(inspection.candidates.find((candidate) =>
+      candidate.path === linked.replaceAll('\\', '/'))?.error)
+      .toContain('锁定');
+    await request(`workspaces/${workspace.id}/worktree-deletion/plan`, 'POST', {
+      token: inspection.token,
+      worktreePaths: [directory],
+    }, 409);
+    expect(await git(main, 'rev-parse', '--verify', 'HEAD')).toBeTruthy();
+  }, 30000);
 
   it('ignores workspace edits unrelated to the deletion scope', async () => {
     /// @case Reviewed and unrelated projects are marked settled and an unrelated workspace opens.

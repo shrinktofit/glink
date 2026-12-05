@@ -10,6 +10,7 @@ import { GitCheckoutError } from './git/checkout.ts';
 import { GitIndexLockedError } from './git/git-index-locked-error.ts';
 import { GitSubmoduleDirtyError } from './git/git-submodule-dirty-error.ts';
 import { GitDiffChangedError } from './git/git-diff-changed-error.ts';
+import { CommitMergeChangedError } from './git/commit-merge-service.ts';
 
 export async function readJson<T>(c: Context): Promise<T> {
   try {
@@ -25,7 +26,8 @@ export const jsonError: ErrorHandler = (error, c) => {
     || error instanceof WorktreeRemovalError) {
     status = error.status;
   } else if (error instanceof GitCheckoutError || error instanceof GitIndexLockedError
-    || error instanceof GitSubmoduleDirtyError || error instanceof GitDiffChangedError) {
+    || error instanceof GitSubmoduleDirtyError || error instanceof GitDiffChangedError
+    || error instanceof CommitMergeChangedError) {
     status = 409;
   }
   if (status >= 500 && !c.req.raw.signal.aborted) {

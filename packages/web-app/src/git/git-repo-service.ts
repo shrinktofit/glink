@@ -95,6 +95,12 @@ export class GitRepoService {
     return this.gitService.planBranchDeletion(this.repoPath, branch, onProgress, signal);
   }
 
+  checkBranchMerge(
+    token: string, options: { pullRequest?: string; refresh?: boolean }, signal: AbortSignal,
+  ) {
+    return this.gitService.checkBranchMerge(token, options, signal);
+  }
+
   deleteBranch(token: string) {
     return this.gitService.deleteBranch(token);
   }

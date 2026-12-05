@@ -15,6 +15,7 @@ import type { WorkspaceService } from '../../workspace/workspace-service.js';
 import WorkspaceProjectEditor from './workspace-project-editor.vue';
 import WorkspaceProjectDisableDialog from './workspace-project-disable-dialog.vue';
 import WorktreeStateIcon, { WorktreeState } from './worktree-state-icon.vue';
+import WorkspaceActions from './workspace-actions.vue';
 import {
   ProjectDisableConfirmationError,
 } from '../../workspace/project-disable-confirmation-error.js';
@@ -203,7 +204,12 @@ defineExpose({ edit, menu });
     @keydown.esc="context = undefined"
   >
     <header>
-      <strong>{{ workspace.name }}</strong><button
+      <strong>{{ workspace.name }}</strong>
+      <workspace-actions
+        :workspace="workspace"
+        :disabled="busy || working"
+      />
+      <button
         class="ws-icon"
         :aria-label="t('workspace.addProject')"
         :disabled="busy || working"

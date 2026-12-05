@@ -3,12 +3,14 @@ import { useI18n } from 'vue-i18n';
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import {
   branchDeletionChecks,
+  BranchDeletionCheck,
   PreflightState,
   type BranchDeletionPlan,
   type BranchDeletionProgress,
 } from '@glink/protocol/git';
 import { gitRepoServiceKey } from '../../git/git-repo-service.js';
 import PreflightChecks from '../preflight-checks.vue';
+import CommitMergeCheck from './commit-merge-check.vue';
 
 const { t } = useI18n();
 
@@ -113,7 +115,16 @@ onUnmounted(() => controller?.abort());
     <h2 id="delete-branch-title">
       {{ t('branchDeletion.title', { branch }) }}
     </h2>
-    <preflight-checks :checks="checks" />
+    <preflight-checks
+      :checks="checks.filter((check) =>
+        !plan?.token || plan.retainingRefs.length || check.id !== BranchDeletionCheck.commits)"
+    />
+    <commit-merge-check
+      v-if="plan?.token && !plan.retainingRefs.length"
+      :key="plan.token"
+      :check="(options, signal) => repo.checkBranchMerge(plan!.token!, options, signal)"
+      :disabled="working"
+    />
     <p
       v-if="working"
       class="execution"

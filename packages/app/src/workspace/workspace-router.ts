@@ -4,9 +4,11 @@ import {
   GitIndexAction,
   gitIndexHunkInputSchema,
   gitIndexSelectionInputSchema,
+  commitMergeInputSchema,
   type BranchDeletionEvent,
   type WorktreePreflightEvent,
   type WorktreeDeletionEvent,
+  type CommitMergeEvent,
 } from '@glink/protocol/git';
 import type {
   CreateWorkspaceInput,
@@ -26,14 +28,17 @@ import { WorkspaceStore } from './workspace-store.ts';
 import { WorkspaceError } from './workspace-error.ts';
 import { readBaselineComparison, readProjectReferences } from './project-references.ts';
 import { readJson, streamJson } from '../http-responses.ts';
+import { CommitMergeService } from '../git/commit-merge-service.ts';
+import { z } from 'zod';
 
 export async function createGlinkRouter(options: {
   glinkHome: string;
   gitHosting: GitHostingService;
 }) {
   const store = await WorkspaceStore.open(options.glinkHome);
-  const deletion = new WorktreeDeletionService(store);
-  const branchDeletion = new BranchDeletionService(store);
+  const merges = new CommitMergeService(options.gitHosting);
+  const deletion = new WorktreeDeletionService(store, merges);
+  const branchDeletion = new BranchDeletionService(store, merges);
   const { router, tasks } = createRequestRouter(options.gitHosting);
   const limit = bodyLimit({
     maxSize: 1024 * 1024,
@@ -49,6 +54,11 @@ export async function createGlinkRouter(options: {
       throw new WorkspaceError('A confirmation token is required.');
     }
     return c.json(await branchDeletion.delete(input.token));
+  });
+
+  branches.post('/merge-check', async (c) => {
+    const { token, ...options } = commitMergeInputSchema.parse(await readJson<unknown>(c));
+    return c.json(await branchDeletion.checkMerge(token, options, c.req.raw.signal));
   });
 
   branches.post('/preflight', async (c) => {
@@ -70,6 +80,21 @@ export async function createGlinkRouter(options: {
 
   const removals = new Hono();
   removals.use('*', limit);
+
+  removals.post('/merge-check', async (c) => {
+    const { token, path, ...options } = commitMergeInputSchema.extend({
+      path: z.string().min(1),
+    }).parse(await readJson<unknown>(c));
+    if (c.req.header('Accept')?.includes('application/x-ndjson')) {
+      return streamJson<CommitMergeEvent>(c, tasks, async (send, signal) => {
+        const result = await deletion.checkMerge(
+          token, path, options, signal, (local) => send({ result: local }),
+        );
+        send({ result });
+      });
+    }
+    return c.json(await deletion.checkMerge(token, path, options, c.req.raw.signal));
+  });
 
   removals.post('/preflight', async (c) => {
     const input = await readJson<{ worktreePath: string }>(c);
@@ -148,8 +173,21 @@ export async function createGlinkRouter(options: {
   });
 
   workspaces.delete('/:id', async (c) => {
-    await store.remove(c.req.param('id'));
+    await store.remove(c.req.param('id'), c.req.query('onlyIfEmpty') === 'true');
     return c.json({});
+  });
+
+  workspaces.get('/:id/worktree-deletion', async (c) => {
+    return c.json(await deletion.inspectWorkspace(c.req.param('id'), c.req.raw.signal));
+  });
+
+  workspaces.post('/:id/worktree-deletion/plan', async (c) => {
+    const input = await readJson<{ token: string; worktreePaths: string[] }>(c);
+    if (typeof input?.token !== 'string' || !Array.isArray(input.worktreePaths)
+      || input.worktreePaths.some((path) => typeof path !== 'string' || !path)) {
+      throw new WorkspaceError('A confirmation token and worktree paths are required.');
+    }
+    return c.json(deletion.planWorkspace(c.req.param('id'), input.token, input.worktreePaths));
   });
 
   const projects = new Hono().basePath('/:id/projects');

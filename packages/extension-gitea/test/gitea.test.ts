@@ -5,6 +5,37 @@ afterEach(() => vi.unstubAllGlobals());
 const context = { signal: new AbortController().signal };
 
 describe('Gitea hosting contribution', () => {
+  it('reads every source commit even when the server caps its page size', async () => {
+    /// @case A self-hosted API returns one commit per page and requires saved Git credentials.
+    /// @expect Continue until an empty page, retain both original SHAs and authenticate the API.
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url) => {
+      if (url.endsWith('/version')) {
+        return Promise.resolve(Response.json({ version: '1.26.0' }));
+      }
+      if (url.includes('/commits?')) {
+        const page = Number(new URL(url).searchParams.get('page'));
+        return Promise.resolve(Response.json(page <= 2 ? [{ sha: String(page).repeat(40) }] : []));
+      }
+      return Promise.resolve(Response.json({
+        number: 7,
+        merged: true,
+        merge_commit_sha: 'b'.repeat(40),
+        head: { sha: '2'.repeat(40), ref: 'topic' },
+        base: { ref: 'main' },
+      }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const repository = await provider.matchOrigin('http://host:3000/git/owner/repo.git', context);
+    const result = await repository!.getMergedPullRequest('7', {
+      ...context,
+      readCredential: () => Promise.resolve({ username: 'fixture', password: 'token' }),
+    });
+    expect(result).toMatchObject({ complete: true, commits: ['1'.repeat(40), '2'.repeat(40)] });
+    expect(fetch.mock.calls[1][0]).toBe('http://host:3000/git/api/v1/repos/owner/repo/pulls/7');
+    expect(new Headers(fetch.mock.calls[1][1]?.headers).get('Authorization'))
+      .toBe(`Basic ${btoa('fixture:token')}`);
+  });
+
   it.each([
     ['http://host:3000/git/owner/repo.git', 'git/owner/repo'],
     ['http://host:3000/git/owner/my%20repo/', 'git/owner/my%20repo'],

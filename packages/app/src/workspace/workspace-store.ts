@@ -217,9 +217,14 @@ export class WorkspaceStore {
         const info = await inspectWorktree(project.worktreePath);
         const children: string[] = [];
         for (const submodule of info.submodules) {
+          const path = join(project.worktreePath, submodule.path);
+          if (!await hasWorktree(path) && !document.projects.some((child) =>
+            child.worktreePath.toLowerCase() === path.replaceAll('\\', '/').toLowerCase())) {
+            continue;
+          }
           const child = await this._addWorktree(
             document,
-            join(project.worktreePath, submodule.path),
+            path,
             submodule.sha,
           );
           children.push(child.id);
@@ -375,8 +380,11 @@ export class WorkspaceStore {
     await this._save(document);
   }
 
-  remove(id: string) {
+  remove(id: string, onlyIfEmpty = false) {
     return this.mutate(async () => {
+      if (onlyIfEmpty && (await this.get(id)).projects.length) {
+        throw new WorkspaceError('工作区仍有项目，不能随删除工作树操作一起移除。', 409);
+      }
       const state = await this.catalog();
       const entry = state.workspaces.find((entry) => entry.id === id);
       if (!entry) {

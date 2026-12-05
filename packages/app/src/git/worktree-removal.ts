@@ -94,6 +94,7 @@ export async function inspectRemoval(
   }
   const targets: RemovalTarget[] = [];
   const deletionRoots = [root];
+  let deinitializing = false;
 
   async function inspect(path: string, parent?: RemovalTarget) {
     if (pathIdentity(await realpath(path)) !== pathIdentity(path)) {
@@ -143,7 +144,19 @@ export async function inspectRemoval(
       throw new WorktreeRemovalError(`Git 未确认子模块属于当前工作树：${path}`);
     }
     if (main && !deletionRoots.some((scope) => containsPath(scope, commonDir))) {
-      throw new WorktreeRemovalError(`Git 数据位于删除范围外，不能删除：${commonDir}`);
+      if (!superproject || (parent && !deinitializing)) {
+        throw new WorktreeRemovalError(`Git 数据位于删除范围外，不能删除：${commonDir}`);
+      }
+      const modules = (await runGit(superproject, [
+        'rev-parse',
+        '--path-format=absolute',
+        '--git-path',
+        'modules',
+      ], { signal })).trim();
+      if (!containsPath(modules, commonDir)) {
+        throw new WorktreeRemovalError(`Git 数据位于子模块管理目录外，不能删除：${commonDir}`);
+      }
+      deinitializing = true;
     }
     if (!main) {
       // Git removes this registered worktree's private data, including its submodules.
@@ -177,6 +190,7 @@ export async function inspectRemoval(
       detached: own.includes('detached'),
       changes: status.split('\0').some((line) =>
         !!line && !line.startsWith('# ')),
+      submoduleParent: superproject || undefined,
     };
     targets.push(target);
     for (const sub of await readSubmodulePaths(path, signal)) {
@@ -194,6 +208,9 @@ export async function inspectRemoval(
 
   await inspect(root);
   for (const target of targets) {
+    target.repositoryDataOwner = targets.find((owner) =>
+      containsPath(owner.path, target.commonDir)
+      || (!owner.main && containsPath(owner.gitDir, target.commonDir)))?.path;
     const databaseDeleted = deletionRoots.some((scope) => containsPath(scope, target.commonDir));
     if (target.head && !databaseDeleted) {
       const containingRefs = await runGit(target.path, [
@@ -315,7 +332,16 @@ export async function deleteWorktree(
 ) {
   await cleanWorktree(target.path, false, onPhase);
   onPhase?.(WorktreeDeletionPhase.remove);
-  if (target.main) {
+  if (target.main && !target.repositoryDataOwner && target.submoduleParent) {
+    await runGit(target.submoduleParent, [
+      'submodule',
+      'deinit',
+      '--force',
+      '--',
+      relative(target.submoduleParent, target.path),
+    ]);
+    await rmdir(target.path);
+  } else if (target.main) {
     await removeTree(target.path);
   } else {
     // Run from the shared Git directory; the target cannot be the command's current directory.

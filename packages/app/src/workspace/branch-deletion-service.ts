@@ -12,17 +12,38 @@ import { gitCommonDirectory, withGitReferences } from '../git/reference-queue.ts
 import { runGit } from '../git/run-git.ts';
 import { WorkspaceError } from './workspace-error.ts';
 import type { WorkspaceStore } from './workspace-store.ts';
+import { CommitMergeService, type CommitMergeEvidence } from '../git/commit-merge-service.ts';
 
 interface PreparedBranchDeletion {
   repoPath: string;
   commonDir: string;
   plan: BranchDeletionPlan;
+  mergeEvidence?: CommitMergeEvidence;
 }
 
 /** Coordinates Git's branch protections with Glink's persisted workspace references. */
 export class BranchDeletionService {
-  constructor(store: WorkspaceStore) {
+  constructor(store: WorkspaceStore, merges: CommitMergeService) {
     this._store = store;
+    this._merges = merges;
+  }
+
+  async checkMerge(
+    token: string, options: { pullRequest?: string; refresh?: boolean }, signal: AbortSignal,
+  ) {
+    const prepared = this._plans.get(token);
+    if (!prepared) {
+      throw new WorkspaceError('删除计划已失效，请重新检查。', 409);
+    }
+    prepared.mergeEvidence = undefined;
+    const checked = await this._merges.inspect(prepared.repoPath, prepared.plan.commit, {
+      ...options,
+      branch: prepared.plan.branch,
+      excludedRefs: [`refs/heads/${prepared.plan.branch}`],
+    }, signal);
+    signal.throwIfAborted();
+    prepared.mergeEvidence = checked.evidence;
+    return checked.result;
   }
 
   async plan(
@@ -68,6 +89,9 @@ export class BranchDeletionService {
           409,
         );
       }
+      if (prepared.mergeEvidence) {
+        await this._merges.validate(prepared.repoPath, prepared.mergeEvidence, [`refs/heads/${prepared.plan.branch}`]);
+      }
       // Our repository-wide retention policy was revalidated above. --force skips Git's
       // HEAD/upstream merge policy; Git still refuses branches occupied by a worktree.
       await runGit(prepared.repoPath, [
@@ -82,6 +106,7 @@ export class BranchDeletionService {
   }
 
   private readonly _store: WorkspaceStore;
+  private readonly _merges: CommitMergeService;
   private readonly _plans = new Map<string, PreparedBranchDeletion>();
 
   private async _inspect(

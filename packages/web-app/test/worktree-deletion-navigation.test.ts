@@ -187,6 +187,7 @@ describe('Worktree deletion confirmation information', () => {
         targets: [{
           ...linkedTarget,
           main,
+          repositoryDataOwner: main ? linkedPath : undefined,
           head,
           changes: true,
         }],
@@ -204,7 +205,7 @@ describe('Worktree deletion confirmation information', () => {
       expect(dialog.text()).not.toContain(head);
       expect(dialog.text()).not.toContain('Linked worktree');
       expect(dialog.text()).not.toContain('Main worktree');
-      expect(dialog.text()).toContain('Uncommitted changes will be deleted.');
+      expect(dialog.text()).toContain('Uncommitted or untracked changes will be deleted.');
       expect(dialog.text()).toContain('Workspace / Project');
       expect(dialog.text()).toContain('This cannot be undone.');
       expect(dialog.text().includes('Local repository data, including local branches'))
@@ -224,6 +225,7 @@ describe('Worktree deletion confirmation information', () => {
           path: childPath,
           mainWorktreePath: childPath,
           main: true,
+          repositoryDataOwner: linkedPath,
           head,
         },
         { ...linkedTarget, head },

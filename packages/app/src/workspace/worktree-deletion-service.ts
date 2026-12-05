@@ -2,10 +2,13 @@ import {
   WorktreePreflightCheck,
   PreflightState,
   WorktreeDeletionPhase,
+  type CommitMergeResult,
   type WorktreeDeletionProgress,
   type WorktreePreflightProgress,
+  type WorkspaceWorktreeDeletionInspection,
 } from '@glink/protocol/git';
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import type { WorktreeDeletionPlan, WorktreeDeletionResult } from '@glink/protocol/git';
 import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import {
@@ -18,15 +21,20 @@ import {
 } from '../git/worktree-removal.ts';
 import { withGitIndices } from '../git/index-queue.ts';
 import { WorkspaceStore } from './workspace-store.ts';
+import { CommitMergeService, type CommitMergeEvidence } from '../git/commit-merge-service.ts';
 
 interface PreparedDeletion {
   plan: WorktreeDeletionPlan;
   targets: RemovalTarget[];
+  paths: string[];
+  workspaceId?: string;
+  mergeEvidence: Map<string, CommitMergeEvidence>;
 }
 
 export class WorktreeDeletionService {
-  constructor(store: WorkspaceStore) {
+  constructor(store: WorkspaceStore, merges: CommitMergeService) {
     this._store = store;
+    this._merges = merges;
   }
 
   async plan(
@@ -43,20 +51,147 @@ export class WorktreeDeletionService {
       if (typeof path !== 'string' || !path) {
         throw new WorktreeRemovalError('worktreePath is required.');
       }
-      const prepared = await this._prepare(path, report, signal);
-      prepared.plan.token = randomUUID();
-      // Bound abandoned confirmations without storing any destructive capability on disk.
-      if (this._plans.size >= 100) {
-        this._plans.delete(this._plans.keys().next().value!);
-      }
-      this._plans.set(prepared.plan.token, prepared);
-      return prepared.plan;
+      return this._remember(await this._prepare([path], report, signal));
     } catch (error: unknown) {
       if (!signal?.aborted) {
         report({ id: active, state: PreflightState.error, detail: String(error) });
       }
       throw error;
     }
+  }
+
+  async inspectWorkspace(
+    id: string, signal?: AbortSignal,
+  ): Promise<WorkspaceWorktreeDeletionInspection> {
+    const workspace = await this._store.get(id);
+    const documents = await this._readDocuments(signal);
+    const roots = workspace.projects.map((project) => project.worktreePath);
+    const paths = [...new Map([
+      ...roots,
+      ...documents.flatMap((document) => document.projects.map((project) => project.worktreePath))
+        .filter((path) => roots.some((root) => containsPath(root, path))),
+    ].map((path) => [pathIdentity(path), path])).values()];
+    const inspected = await this._inspectPaths(paths, signal);
+    const entries = inspected.map((entry) => {
+      const { target, error } = entry;
+      const path = entry.path.replaceAll('\\', '/');
+      const targets = target ? [target] : [];
+      const references = documents.flatMap((document) => document.projects.filter((project) =>
+        pathIdentity(project.worktreePath) === pathIdentity(path)).map((project) => ({
+        workspaceId: document.id,
+        workspaceName: document.name,
+        projectId: project.id,
+        projectName: project.name,
+        worktreePath: project.worktreePath,
+      })));
+      const names = workspace.projects.filter((project) =>
+        pathIdentity(project.worktreePath) === pathIdentity(path)).map((project) => project.name);
+      const candidate: WorkspaceWorktreeDeletionInspection['candidates'][number] = {
+        path,
+        projectNames: [...new Set(names.length
+          ? names
+          : references.filter((reference) =>
+            pathIdentity(reference.worktreePath) === pathIdentity(path))
+            .map((reference) => reference.projectName))],
+        worktrees: this._publicWorktrees(targets),
+        references,
+        error,
+      };
+      if (!candidate.projectNames.length) {
+        candidate.projectNames.push(basename(path));
+      }
+      return { candidate, targets };
+    });
+    const token = randomUUID();
+    if (this._workspacePlans.size >= 100) {
+      this._workspacePlans.delete(this._workspacePlans.keys().next().value!);
+    }
+    this._workspacePlans.set(token, {
+      id,
+      entries,
+      documents,
+      mergeEvidence: new Map(),
+    });
+    return { token, candidates: entries.map((entry) => entry.candidate) };
+  }
+
+  planWorkspace(id: string, token: string, paths: string[]) {
+    const inspection = this._workspacePlans.get(token);
+    if (inspection?.id !== id || !paths.length) {
+      throw new WorktreeRemovalError('删除检查已失效，请重新检查。');
+    }
+    const selected = [...new Map(paths.map((path) => [pathIdentity(path), path])).values()];
+    for (const path of selected) {
+      if (!inspection.entries.some((entry) =>
+        pathIdentity(entry.candidate.path) === pathIdentity(path))) {
+        throw new WorktreeRemovalError('只能选择已检查且可删除的工作树。');
+      }
+    }
+    const entries = inspection.entries.filter((entry) =>
+      selected.some((path) => containsPath(path, entry.candidate.path)));
+    for (const entry of entries) {
+      if (entry.candidate.error) {
+        throw new WorktreeRemovalError(entry.candidate.error);
+      }
+    }
+    const targets = [...new Map(entries.flatMap((entry) => entry.targets)
+      .map((target) => [pathIdentity(target.path), target])).values()]
+      .sort((a, b) => b.path.length - a.path.length || pathIdentity(a.path)
+        .localeCompare(pathIdentity(b.path)))
+      .map((target, _index, all) => ({
+        ...target,
+        repositoryDataOwner: target.repositoryDataOwner && all.some((owner) =>
+          pathIdentity(owner.path) === pathIdentity(target.repositoryDataOwner!))
+          ? target.repositoryDataOwner
+          : undefined,
+      }));
+    const prepared = this._describe(selected, targets, inspection.documents, undefined, id);
+    for (const target of targets) {
+      const evidence = inspection.mergeEvidence.get(pathIdentity(target.path));
+      if (evidence && !target.repositoryDataOwner) {
+        prepared.mergeEvidence.set(pathIdentity(target.path), evidence);
+      }
+    }
+    return this._remember(prepared);
+  }
+
+  async checkMerge(
+    token: string, path: string, options: { pullRequest?: string; refresh?: boolean },
+    signal: AbortSignal,
+    onUpdate?: (result: CommitMergeResult) => void,
+  ) {
+    const plan = this._plans.get(token);
+    const inspection = this._workspacePlans.get(token);
+    const targets = plan?.targets ?? inspection?.entries.flatMap((entry) => entry.targets);
+    const target = targets?.find((target) => pathIdentity(target.path) === pathIdentity(path));
+    const evidence = plan?.mergeEvidence ?? inspection?.mergeEvidence;
+    if (!target?.head || !evidence) {
+      throw new WorktreeRemovalError('删除检查已失效，或工作树不能查询合并记录。');
+    }
+    const key = pathIdentity(target.path);
+    evidence.delete(key);
+    const workspace = inspection
+      ? inspection.documents.find((document) => document.id === inspection.id)
+      : plan?.workspaceId ? await this._store.get(plan.workspaceId) : undefined;
+    const project = workspace?.projects.find((project) =>
+      pathIdentity(project.worktreePath) === pathIdentity(target.path));
+    const checked = await this._merges.inspect(target.path, target.head, {
+      ...options,
+      branch: target.branch,
+      baseline: workspace ? { ref: project?.baseline?.ref } : undefined,
+    }, signal, (local) => {
+      if (!signal.aborted) {
+        if (local.evidence) {
+          evidence.set(key, local.evidence);
+        }
+        onUpdate?.(local.result);
+      }
+    });
+    signal.throwIfAborted();
+    if (checked.evidence) {
+      evidence.set(key, checked.evidence);
+    }
+    return checked.result;
   }
 
   async safeDeleteWorktree(
@@ -81,7 +216,9 @@ export class WorktreeDeletionService {
     return this._store.mutate(() => withGitIndices(
       prepared.targets.map((target) => target.indexPath), async () => {
         report(WorktreeDeletionPhase.revalidate);
-        const current = await this._prepare(prepared.plan.worktreePath);
+        const current = await this._prepare(
+          prepared.paths, undefined, undefined, prepared.workspaceId,
+        );
         const sameScope = current.targets.length === prepared.targets.length
           && current.targets.every((target, index) => {
             const previous = prepared.targets[index];
@@ -104,6 +241,10 @@ export class WorktreeDeletionService {
         })) {
           throw new WorktreeRemovalError('工作树 HEAD 或提交保留情况已变化，请重新确认。');
         }
+        if (prepared.workspaceId && current.targets.some((target, index) =>
+          target.changes && !prepared.targets[index].changes)) {
+          throw new WorktreeRemovalError('工作树出现了新的未提交修改，请重新检查。');
+        }
         const references = current.plan.references;
         if (references.length !== prepared.plan.references.length
           || references.some((reference, index) => {
@@ -113,6 +254,12 @@ export class WorktreeDeletionService {
               || pathIdentity(reference.worktreePath) !== pathIdentity(previous.worktreePath);
           })) {
           throw new WorktreeRemovalError('引用此删除范围的工作区项目已变化，请重新确认。');
+        }
+        for (const target of current.targets) {
+          const evidence = prepared.mergeEvidence.get(pathIdentity(target.path));
+          if (evidence) {
+            await this._merges.validate(target.path, evidence);
+          }
         }
         const result: WorktreeDeletionResult = {
           deleted: [],
@@ -159,27 +306,150 @@ export class WorktreeDeletionService {
   }
 
   private readonly _store: WorkspaceStore;
+  private readonly _merges: CommitMergeService;
   private readonly _plans = new Map<string, PreparedDeletion>();
   private readonly _recordCleanup = new Map<string, string[]>();
+  private readonly _workspacePlans = new Map<string, {
+    id: string;
+    entries: Array<{
+      candidate: WorkspaceWorktreeDeletionInspection['candidates'][number];
+      targets: RemovalTarget[];
+    }>;
+    documents: WorkspaceDocument[];
+    mergeEvidence: Map<string, CommitMergeEvidence>;
+  }>();
 
-  private async _prepare(
-    path: string, report?: (progress: WorktreePreflightProgress) => void, signal?: AbortSignal,
-  ): Promise<PreparedDeletion> {
-    report?.({ id: WorktreePreflightCheck.topology, state: PreflightState.inProgress });
-    const targets = await inspectRemoval(path, signal);
+  private _remember(prepared: PreparedDeletion) {
+    prepared.plan.token = randomUUID();
+    if (this._plans.size >= 100) {
+      this._plans.delete(this._plans.keys().next().value!);
+    }
+    this._plans.set(prepared.plan.token, prepared);
+    return prepared.plan;
+  }
+
+  private _checkHome(targets: readonly RemovalTarget[]) {
     if (targets.some((target) => containsPath(target.path, this._store.home))) {
       throw new WorktreeRemovalError('删除范围包含 Glink Home，不能删除。');
     }
-    report?.({ id: WorktreePreflightCheck.topology, state: PreflightState.ok });
-    report?.({ id: WorktreePreflightCheck.references, state: PreflightState.inProgress });
+  }
+
+  private async _readDocuments(signal?: AbortSignal) {
     const catalog = await this._store.catalog();
     const documents: WorkspaceDocument[] = [];
     for (const workspace of catalog.workspaces) {
       signal?.throwIfAborted();
       documents.push(await this._store.get(workspace.id));
     }
-    const references: WorktreeDeletionPlan['references'] = [];
+    return documents;
+  }
+
+  private _references(targets: readonly RemovalTarget[], documents: readonly WorkspaceDocument[]) {
+    return documents.flatMap((document) => document.projects.filter((project) =>
+      targets.some((target) => containsPath(target.path, project.worktreePath)))
+      .map((project) => ({
+        workspaceId: document.id,
+        workspaceName: document.name,
+        projectId: project.id,
+        projectName: project.name,
+        worktreePath: project.worktreePath,
+      }))).sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)
+        || a.projectId.localeCompare(b.projectId));
+  }
+
+  private _publicWorktrees(targets: readonly RemovalTarget[]) {
+    return targets.map(({
+      path,
+      main,
+      mainWorktreePath,
+      branch,
+      head,
+      survivingRefs,
+      detached,
+      changes,
+      repositoryDataOwner,
+      submoduleParent,
+    }) => ({
+      path,
+      main,
+      mainWorktreePath,
+      branch,
+      head,
+      survivingRefs,
+      detached,
+      changes,
+      repositoryDataOwner,
+      submoduleParent,
+    }));
+  }
+
+  private async _prepare(
+    paths: string[], report?: (progress: WorktreePreflightProgress) => void, signal?: AbortSignal,
+    workspaceId?: string,
+  ): Promise<PreparedDeletion> {
+    report?.({ id: WorktreePreflightCheck.topology, state: PreflightState.inProgress });
+    const documents = await this._readDocuments(signal);
+    const inspected = await this._inspectPaths([
+      ...paths,
+      ...documents.flatMap((document) => document.projects.map((project) => project.worktreePath))
+        .filter((path) => paths.some((root) => containsPath(root, path))),
+    ], signal);
+    const targets = [];
+    for (const entry of inspected) {
+      if (entry.error !== undefined) {
+        throw new WorktreeRemovalError(entry.error);
+      }
+      targets.push(entry.target!);
+    }
+    report?.({ id: WorktreePreflightCheck.topology, state: PreflightState.ok });
+    report?.({ id: WorktreePreflightCheck.references, state: PreflightState.inProgress });
+    return this._describe(paths, targets, documents, report, workspaceId);
+  }
+
+  private async _inspectPaths(paths: string[], signal?: AbortSignal) {
+    const entries = new Map<string, {
+      path: string;
+      target?: RemovalTarget;
+      error?: string;
+    }>();
+    for (const path of [...paths].sort((a, b) => a.length - b.length)) {
+      signal?.throwIfAborted();
+      const key = pathIdentity(path);
+      if (entries.has(key)) {
+        continue;
+      }
+      try {
+        const targets = await inspectRemoval(path, signal);
+        this._checkHome(targets);
+        for (const target of targets) {
+          entries.set(pathIdentity(target.path), { path: target.path, target });
+        }
+      } catch (error: unknown) {
+        signal?.throwIfAborted();
+        entries.set(key, { path, error: String(error) });
+      }
+    }
+    return [...entries.values()].sort((a, b) => b.path.length - a.path.length
+      || pathIdentity(a.path).localeCompare(pathIdentity(b.path)));
+  }
+
+  private _describe(
+    paths: string[], targets: RemovalTarget[], documents: WorkspaceDocument[],
+    report?: (progress: WorktreePreflightProgress) => void,
+    workspaceId?: string,
+  ): PreparedDeletion {
+    const references = this._references(targets, documents);
+    if (workspaceId) {
+      const others = [...new Set(references.filter((reference) =>
+        reference.workspaceId !== workspaceId).map((reference) => reference.workspaceName))];
+      if (others.length) {
+        throw new WorktreeRemovalError(`其他工作区仍引用此工作树：${others.join('、')}`);
+      }
+    }
     for (const document of documents) {
+      if (document.id === workspaceId) {
+        continue;
+      }
       const included = new Set(document.projects.filter((project) => targets.some((target) =>
         containsPath(target.path, project.worktreePath),
       )).map((project) => project.id));
@@ -193,25 +463,16 @@ export class WorktreeDeletionService {
           );
         }
       }
-      for (const project of document.projects.filter((project) => included.has(project.id))) {
-        references.push({
-          workspaceId: document.id,
-          workspaceName: document.name,
-          projectId: project.id,
-          projectName: project.name,
-          worktreePath: project.worktreePath,
-        });
-      }
     }
-    // Saving any workspace can reorder the catalog without changing deletion authorization.
-    references.sort((a, b) => a.workspaceId.localeCompare(b.workspaceId)
-      || a.projectId.localeCompare(b.projectId));
     report?.({ id: WorktreePreflightCheck.references, state: PreflightState.ok });
     report?.({ id: WorktreePreflightCheck.review, state: PreflightState.inProgress });
     const warnings = targets.flatMap((target) => [
-      ...(target.main ? [`${target.path}：将删除本地仓库数据。`] : []),
+      ...(target.repositoryDataOwner && !target.submoduleParent
+        ? [`${target.path}：将删除本地仓库数据。`]
+        : []),
       ...(target.changes ? [`${target.path}：存在未提交或未跟踪的修改。`] : []),
-      ...(!target.main && target.head && !target.survivingRefs.length
+      ...((!target.repositoryDataOwner || target.submoduleParent)
+        && target.head && !target.survivingRefs.length
         ? [`${target.path}：当前提交没有删除后仍保留的引用，可能丢失。`]
         : []),
     ]);
@@ -219,30 +480,14 @@ export class WorktreeDeletionService {
       state: warnings.length ? PreflightState.warn : PreflightState.ok,
       detail: warnings.length ? warnings.join('\n') : undefined });
     return {
+      paths,
       targets,
+      workspaceId,
+      mergeEvidence: new Map(),
       plan: {
         token: '',
-        worktreePath: path,
-        worktrees: targets.map(({
-          path,
-          main,
-          mainWorktreePath,
-          branch,
-          head,
-          survivingRefs,
-          detached,
-          changes,
-        }) =>
-          ({
-            path,
-            main,
-            mainWorktreePath,
-            branch,
-            head,
-            survivingRefs,
-            detached,
-            changes,
-          })),
+        worktreePath: paths[0],
+        worktrees: this._publicWorktrees(targets),
         references,
       },
     };

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -150,5 +150,40 @@ describe('Git hosting contributions consumed against temporary Git repositories'
     expect(await hosting.pullRequestLinks(directory, ['1', '2'], signal))
       .toEqual({ links: { 2: 'https://host/pr/2' } });
     expect(report).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the exact HTTP origin path and username for saved Git credentials', async () => {
+    /// @case Git credentials are scoped to a URL without .git and to a particular username.
+    /// @expect Reuse those credentials even when the platform requests the canonical clone URL.
+    const file = join(directory, 'credentials');
+    await writeFile(file, 'https://fixture:token@host/owner/repo\n', { mode: 0o600 });
+    await runGit(directory, ['config', 'credential.helper', '']);
+    await runGit(directory, [
+      'config',
+      '--add',
+      'credential.helper',
+      `store --file=${file.replaceAll('\\', '/')}`,
+    ]);
+    await runGit(directory, ['config', 'credential.useHttpPath', 'true']);
+    await runGit(directory, [
+      'remote',
+      'add',
+      'origin',
+      'https://fixture@host/owner/repo',
+    ]);
+    publish('fixture', { matchOrigin: () => Promise.resolve({
+      getPullRequestUrl: () => 'https://host/owner/repo/pulls/7',
+    }) });
+    const matched = await hosting.readRepository(directory, signal);
+    expect(await matched!.context.readCredential('https://host/owner/repo.git'))
+      .toEqual({ username: 'fixture', password: 'token' });
+    await runGit(directory, [
+      'remote',
+      'set-url',
+      'origin',
+      'https://fixture@host/other/repo',
+    ]);
+    const missing = await hosting.readRepository(directory, signal);
+    expect(await missing!.context.readCredential('https://host/other/repo.git')).toBeUndefined();
   });
 });

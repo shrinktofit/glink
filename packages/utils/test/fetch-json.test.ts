@@ -4,6 +4,14 @@ import { fetchJSON } from '../src/fetch-json.ts';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('JSON fetch request defaults and error propagation', () => {
+  it('can report unsuccessful API requests without treating them as empty evidence', async () => {
+    /// @case An authenticated API consumer opts in to HTTP errors and receives a 401.
+    /// @expect Release the response and report its status rather than returning undefined.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })));
+    await expect(fetchJSON('https://example.invalid/api', { throwHttpErrors: true }))
+      .rejects.toThrow('HTTP 401');
+  });
+
   it('defaults to JSON while forwarding the request options and caller headers', async () => {
     /// @case A caller sends a body, custom header and cancellation signal.
     /// @expect Preserve all options, add Accept: application/json and return the parsed value.

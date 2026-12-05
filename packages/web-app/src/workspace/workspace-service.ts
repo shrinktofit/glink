@@ -1,12 +1,16 @@
 import { readJsonEvents } from '../read-json-events.js';
 import {
   worktreeDeletionPath,
+  commitMergeResultSchema,
+  type CommitMergeResult,
+  type CommitMergeEvent,
   type WorktreeDeletionPlan,
   type WorktreeDeletionResult,
   type WorktreeDeletionEvent,
   type WorktreeDeletionProgress,
   type WorktreePreflightEvent,
   type WorktreePreflightProgress,
+  type WorkspaceWorktreeDeletionInspection,
 } from '@glink/protocol/git';
 import type {
   FileDiffResponse,
@@ -41,6 +45,49 @@ export class WorkspaceService {
 
   catalog(signal?: AbortSignal) {
     return WorkspaceService.catalog(signal);
+  }
+
+  inspectWorkspaceWorktreeDeletion(id: string, signal?: AbortSignal) {
+    return this._request<WorkspaceWorktreeDeletionInspection>(
+      id, '/worktree-deletion', 'GET', undefined, signal,
+    );
+  }
+
+  planWorkspaceWorktreeDeletion(id: string, token: string, worktreePaths: string[]) {
+    return this._request<WorktreeDeletionPlan>(
+      id, '/worktree-deletion/plan', 'POST', { token, worktreePaths },
+    );
+  }
+
+  async checkWorktreeMerge(
+    token: string, path: string, options: { pullRequest?: string; refresh?: boolean },
+    signal: AbortSignal,
+    onUpdate?: (result: CommitMergeResult) => void,
+  ) {
+    if (onUpdate) {
+      const response = await fetch(`${worktreeDeletionPath}/merge-check`, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson' },
+        body: JSON.stringify({ token, path, ...options }),
+      });
+      const interrupted = '合并状态查询提前结束。';
+      let result: CommitMergeResult | undefined;
+      for await (const event of readJsonEvents<CommitMergeEvent>(response, interrupted)) {
+        if ('error' in event) {
+          throw new Error(event.error);
+        }
+        result = commitMergeResultSchema.parse(event.result);
+        onUpdate(result);
+      }
+      if (!result) {
+        throw new Error(interrupted);
+      }
+      return result;
+    }
+    return commitMergeResultSchema.parse(await WorkspaceService._request<unknown>(
+      `${worktreeDeletionPath}/merge-check`, 'POST', { token, path, ...options }, signal,
+    ));
   }
 
   async planWorktreeDeletion(
@@ -115,8 +162,8 @@ export class WorkspaceService {
     return WorkspaceService._request<WorkspaceDocument>(workspacesPath, 'POST', input);
   }
 
-  remove(id: string) {
-    return this._request(id, '', 'DELETE');
+  remove(id: string, onlyIfEmpty = false) {
+    return this._request(id, onlyIfEmpty ? '?onlyIfEmpty=true' : '', 'DELETE');
   }
 
   addProject(id: string, worktreePath: string, parentId?: string) {

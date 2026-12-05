@@ -5,6 +5,7 @@ import { RouterLink, useRouter } from 'vue-router';
 import type { WorkspaceSummary } from '@glink/protocol/workspace';
 import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
+import WorkspaceActions from './workspace-actions.vue';
 
 const { t } = useI18n();
 const app = inject(appKey)!;
@@ -97,58 +98,92 @@ async function remove() {
       class="workspace-list"
       :aria-label="t('app.workspaces')"
     >
-      <article
+      <workspace-actions
         v-for="workspace in catalog?.workspaces"
         :key="workspace.id"
-        class="workspace-card ws-panel"
+        :workspace="workspace"
+        :disabled="busy"
       >
-        <router-link
-          class="workspace-open"
-          :to="{ name: RouteName.workspace, params: { name: workspace.name } }"
-        >
-          <svg
-            class="workspace-symbol muted"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
+        <template #activator="{ props: menuProps, openContext }">
+          <article
+            class="workspace-card ws-panel"
+            @contextmenu="openContext"
           >
-            <path
-              d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"
-            />
-          </svg>
-          <h2
-            class="workspace-name"
-            :title="workspace.name"
-          >
-            {{ workspace.name }}
-          </h2>
-          <span class="workspace-count muted">
-            {{ t('workspace.projectCount', workspace.projectCount) }}
-          </span>
-          <svg
-            class="open-arrow muted"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path d="m9 6 6 6-6 6" />
-          </svg>
-        </router-link>
-        <button
-          class="remove muted"
-          :aria-label="t('workspace.removeNamed', { name: workspace.name })"
-          @click="
-            removal = workspace;
-            error = '';
-            removeDialog!.showModal();
-          "
-        >
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path d="m6 6 12 12M6 18 18 6" />
-          </svg>
-        </button>
-      </article>
+            <router-link
+              class="workspace-open"
+              :to="{ name: RouteName.workspace, params: { name: workspace.name } }"
+            >
+              <svg
+                class="workspace-symbol muted"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"
+                />
+              </svg>
+              <h2
+                class="workspace-name"
+                :title="workspace.name"
+              >
+                {{ workspace.name }}
+              </h2>
+              <span class="workspace-count muted">
+                {{ t('workspace.projectCount', workspace.projectCount) }}
+              </span>
+              <svg
+                class="open-arrow muted"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </router-link>
+            <button
+              v-bind="menuProps"
+              class="workspace-actions-button muted"
+              :aria-label="t('workspaceDeletion.actions')"
+              :disabled="busy"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="5"
+                  cy="12"
+                  r="1"
+                /><circle
+                  cx="12"
+                  cy="12"
+                  r="1"
+                />
+                <circle
+                  cx="19"
+                  cy="12"
+                  r="1"
+                />
+              </svg>
+            </button>
+            <button
+              class="remove muted"
+              :aria-label="t('workspace.removeNamed', { name: workspace.name })"
+              @click="
+                removal = workspace;
+                error = '';
+                removeDialog!.showModal();
+              "
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="m6 6 12 12M6 18 18 6" />
+              </svg>
+            </button>
+          </article>
+        </template>
+      </workspace-actions>
     </section>
     <div
       v-if="!catalog?.workspaces.length"
@@ -311,6 +346,8 @@ svg {
   height: 32px;
 }
 .remove:hover { color: var(--ws-red); }
+.workspace-actions-button { display: grid; place-items: center; width: 32px; height: 32px;
+  flex-shrink: 0; }
 @media (max-width: 600px) {
   .workspace-starter { padding: 1em 0.5em; }
   .workspace-open { gap: 0.7em; }

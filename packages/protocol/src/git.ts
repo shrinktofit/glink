@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './commit-merge.js';
 import type { GitConflict, GitConflictDiff, GitOperation } from './git-operation.ts';
 export * from './git-operation.ts';
 

@@ -5,6 +5,39 @@ afterEach(() => vi.unstubAllGlobals());
 const context = { signal: new AbortController().signal };
 
 describe('GitHub hosting contribution', () => {
+  it('reads merged source commits and reports the GitHub 250-commit limit honestly', async () => {
+    /// @case A merged squash PR has 251 commits, while GitHub exposes only the first 250.
+    /// @expect Preserve the original SHAs and mark the truncated evidence incomplete.
+    const fetch = vi.fn((url: string) => {
+      if (url.includes('/pulls/7/commits')) {
+        const page = Number(new URL(url).searchParams.get('page'));
+        const count = page < 3 ? 100 : 50;
+        return Promise.resolve(Response.json(Array.from({ length: count }, () =>
+          ({ sha: 'a'.repeat(40) }))));
+      }
+      return Promise.resolve(Response.json({
+        number: 7,
+        merged: true,
+        merge_commit_sha: 'b'.repeat(40),
+        commits: 251,
+        head: { sha: 'a'.repeat(40), ref: 'topic' },
+        base: { ref: 'main' },
+      }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const repository = await provider.matchOrigin('https://github.com/owner/repo.git', context);
+    const result = await repository!.getMergedPullRequest('7', {
+      ...context,
+      readCredential: () => Promise.resolve(undefined),
+    });
+    expect(result).toMatchObject({
+      head: 'a'.repeat(40),
+      mergeCommit: 'b'.repeat(40),
+      complete: false,
+    });
+    expect(result?.commits).toHaveLength(250);
+  });
+
   it.each([
     ['git@github.com:owner/repo.git', 'owner/repo'],
     ['ssh://git@GITHUB.COM:2222/owner/repo.git', 'owner/repo'],

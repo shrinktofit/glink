@@ -1,28 +1,37 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { VTooltip } from 'vuetify/components/VTooltip';
 import {
   worktreePreflightChecks,
+  WorktreePreflightCheck,
   PreflightState,
   WorktreeDeletionPhase,
   type WorktreePreflightProgress,
   type WorktreeDeletionPlan,
   type WorktreeDeletionResult,
   type WorktreeDeletionProgress,
+  type WorkspaceWorktreeDeletionInspection,
 } from '@glink/protocol/git';
 import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
 import PreflightChecks from '../preflight-checks.vue';
+import CommitMergeCheck from './commit-merge-check.vue';
+import WorktreeDeletionStatus from './worktree-deletion-status.vue';
 import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
 
 const { t } = useI18n();
 
-const props = defineProps<{ path: string }>();
+const props = defineProps<{ path?: string; workspace?: { id: string; name: string } }>();
 const emit = defineEmits<{ close: [] }>();
 const app = inject(appKey)!;
 const recents = useRecentEntriesStore();
 const dialog = useTemplateRef<HTMLDialogElement>('dialog');
 const plan = ref<WorktreeDeletionPlan>();
+const inspection = ref<WorkspaceWorktreeDeletionInspection>();
+const checked = ref<string[]>([]);
+const removeWorkspace = ref(false);
+const workspaceRemoved = ref(false);
 const result = ref<WorktreeDeletionResult>();
 const loading = ref(false);
 const working = ref(false);
@@ -32,9 +41,89 @@ const executionPlan = ref<WorktreeDeletionPlan>();
 const progress = ref<WorktreeDeletionProgress>();
 const targetProgress = ref<Record<string, WorktreeDeletionProgress>>({});
 let controller: AbortController | undefined;
-const canDelete = computed(() => !!plan.value && !loading.value && !working.value
-  && checks.value.every((check) =>
-    check.state === PreflightState.ok || check.state === PreflightState.warn));
+
+function pathKey(path: string) {
+  return path.replaceAll('\\', '/').replace(/\/$/, '');
+}
+
+const candidates = computed(() => {
+  const entries = inspection.value?.candidates.flatMap((candidate) => {
+    const targets = candidate.worktrees.length ? candidate.worktrees : [undefined];
+    return targets.map((target) => {
+      const path = pathKey(target?.path ?? candidate.path);
+      const references = candidate.references.filter((reference) =>
+        pathKey(reference.worktreePath) === path);
+      const names = references.filter((reference) => reference.workspaceId === props.workspace?.id)
+        .map((reference) => reference.projectName);
+      const name = names.length
+        ? names.join(' / ')
+        : pathKey(candidate.path) === path
+          ? candidate.projectNames.join(' / ')
+          : path.split('/').at(-1)!;
+      const shared = references.some((reference) => reference.workspaceId !== props.workspace?.id);
+      return {
+        path,
+        target,
+        references,
+        name,
+        shared,
+        error: pathKey(candidate.path) === path ? candidate.error : undefined,
+      };
+    });
+  }) ?? [];
+  const nodes = entries.map((entry) => ({
+    ...entry,
+    ancestors: entries.filter((parent) => entry.path.startsWith(`${parent.path}/`))
+      .toSorted((a, b) => a.path.length - b.path.length),
+  }));
+  const ordered: typeof nodes = [];
+
+  function append(parent?: string) {
+    for (const node of nodes.filter((entry) => entry.ancestors.at(-1)?.path === parent)) {
+      ordered.push(node);
+      append(node.path);
+    }
+  }
+
+  append();
+  return ordered;
+});
+const selected = computed(() => candidates.value.filter((candidate) =>
+  checked.value.includes(candidate.path) || candidate.ancestors.some((ancestor) =>
+    checked.value.includes(ancestor.path))).map((candidate) => candidate.path));
+const canDelete = computed(() => !loading.value && !working.value && (props.workspace
+  ? !!inspection.value && selected.value.length > 0 && candidates.value.every((candidate) =>
+    !selected.value.includes(candidate.path) || (!candidate.error && !candidate.shared))
+  : !!plan.value && checks.value.every((check) =>
+    check.state === PreflightState.ok || check.state === PreflightState.warn)));
+const displayChecks = computed(() => checks.value.map((check) => {
+  if (check.id !== WorktreePreflightCheck.review || !plan.value) {
+    return { ...check, description: t(`worktreeDeletion.checks.${check.id}`) };
+  }
+  const multiple = plan.value.worktrees.length > 1;
+  const warnings = plan.value.worktrees.filter((target) => target.changes)
+    .map((target) => `${multiple ? `${target.path}: ` : ''}${t('workspaceDeletion.dirty')}`);
+  return {
+    ...check,
+    description: t(`worktreeDeletion.checks.${check.id}`),
+    state: warnings.length || plan.value.worktrees.some((target) =>
+      target.repositoryDataOwner && !target.submoduleParent)
+      ? PreflightState.warn
+      : PreflightState.ok,
+    detail: warnings.length ? warnings.join('\n') : undefined,
+  };
+}));
+const canRemoveWorkspace = computed(() => candidates.value.length > 0
+  && candidates.value.every((candidate) =>
+    !candidate.error && !candidate.shared && selected.value.includes(candidate.path)));
+watch(canRemoveWorkspace, (enabled) => {
+  if (!enabled) {
+    removeWorkspace.value = false;
+  }
+});
+const canRetryWorkspaceRemoval = computed(() => removeWorkspace.value && !workspaceRemoved.value
+  && result.value && !result.value.failed && !result.value.remaining.length
+  && !result.value.recordErrors.length);
 const completed = computed(() => result.value?.deleted.length ?? progress.value?.completed ?? 0);
 const executionRows = computed(() => executionPlan.value?.worktrees.map((target) => {
   const update = targetProgress.value[target.path];
@@ -42,7 +131,8 @@ const executionRows = computed(() => executionPlan.value?.worktrees.map((target)
   const interrupted = !!update && !!error.value && !working.value && !result.value
     && phase !== WorktreeDeletionPhase.deleted && phase !== WorktreeDeletionPhase.failed;
   const reference = executionPlan.value!.references.find((entry) =>
-    entry.worktreePath.replaceAll('\\', '/').toLowerCase()
+    (!props.workspace || entry.workspaceId === props.workspace.id)
+    && entry.worktreePath.replaceAll('\\', '/').toLowerCase()
     === target.path.replaceAll('\\', '/').toLowerCase());
   return {
     path: target.path,
@@ -95,6 +185,16 @@ const executionState = computed(() => {
   return PreflightState.ok;
 });
 
+function selectCandidate(path: string, event: Event) {
+  const paths = new Set(checked.value);
+  if ((event.target as HTMLInputElement).checked) {
+    paths.add(path);
+  } else {
+    paths.delete(path);
+  }
+  checked.value = [...paths];
+}
+
 async function prepare() {
   controller?.abort();
   const request = new AbortController();
@@ -110,8 +210,25 @@ async function prepare() {
   progress.value = undefined;
   targetProgress.value = {};
   result.value = undefined;
+  inspection.value = undefined;
+  removeWorkspace.value = false;
   try {
-    const prepared = await app.workspaceService.planWorktreeDeletion(props.path, (progress) => {
+    if (props.workspace) {
+      const prepared = await app.workspaceService.inspectWorkspaceWorktreeDeletion(
+        props.workspace.id, request.signal,
+      );
+      if (!request.signal.aborted) {
+        inspection.value = prepared;
+        checked.value = candidates.value.filter((candidate) =>
+          !candidate.error && !candidate.shared && !!candidate.target
+          && (!candidate.target.main || !!candidate.target.submoduleParent)
+          && !candidate.target.changes
+          && (!candidate.target.head || candidate.target.survivingRefs.length > 0))
+          .map((candidate) => candidate.path);
+      }
+      return;
+    }
+    const prepared = await app.workspaceService.planWorktreeDeletion(props.path!, (progress) => {
       if (!request.signal.aborted) {
         checks.value = checks.value.map((check) => check.id === progress.id ? progress : check);
       }
@@ -146,15 +263,18 @@ async function remove() {
   }
   working.value = true;
   error.value = '';
-  executionPlan.value = plan.value!;
-  progress.value = {
-    phase: WorktreeDeletionPhase.queued,
-    completed: 0,
-    total: executionPlan.value.worktrees.length,
-  };
-  const token = executionPlan.value.token;
-  plan.value = undefined;
   try {
+    if (props.workspace) {
+      plan.value = await app.workspaceService.planWorkspaceWorktreeDeletion(
+        props.workspace.id, inspection.value!.token, [...selected.value],
+      );
+    }
+    executionPlan.value = plan.value!;
+    progress.value = { phase: WorktreeDeletionPhase.queued,
+      completed: 0,
+      total: executionPlan.value.worktrees.length };
+    const token = executionPlan.value.token;
+    plan.value = undefined;
     result.value = await app.workspaceService.deleteWorktree(token, (update) => {
       progress.value = update;
       if (update.worktreePath) {
@@ -164,9 +284,38 @@ async function remove() {
     if (result.value.deleted.length) {
       recents.removeWorktrees(result.value.deleted);
       await leaveDeletedWorktree(result.value.deleted);
+      if (canRetryWorkspaceRemoval.value) {
+        try {
+          await removeWorkspaceRecord();
+        } catch (cause: unknown) {
+          error.value = String(cause);
+        }
+      }
       app.deletionVersion.value++;
       await app.refreshCatalog();
     }
+  } catch (cause: unknown) {
+    error.value = String(cause);
+  } finally {
+    working.value = false;
+  }
+}
+
+async function removeWorkspaceRecord() {
+  await app.workspaceService.remove(props.workspace!.id, true);
+  workspaceRemoved.value = true;
+  const route = app.router.currentRoute.value;
+  if (route.name === RouteName.workspace && route.params.name === props.workspace!.name) {
+    await app.router.replace({ name: RouteName.workspaceStarter });
+  }
+}
+
+async function retryWorkspaceRemoval() {
+  working.value = true;
+  error.value = '';
+  try {
+    await removeWorkspaceRecord();
+    await app.refreshCatalog();
   } catch (cause: unknown) {
     error.value = String(cause);
   } finally {
@@ -247,9 +396,13 @@ onMounted(() => {
     @cancel="working ? $event.preventDefault() : emit('close')"
   >
     <h2 id="delete-worktree-title">
-      {{ t('worktreeDeletion.title') }}
+      {{ workspace ? t('workspaceDeletion.title', { name: workspace.name })
+        : t('worktreeDeletion.title') }}
     </h2>
-    <p class="path">
+    <p
+      v-if="path"
+      class="path"
+    >
       {{ path }}
     </p>
     <template v-if="!executionPlan">
@@ -260,17 +413,114 @@ onMounted(() => {
         {{ t('worktreeDeletion.checking') }}
       </p>
       <preflight-checks
-        :checks="checks.map((check) => ({
-          ...check,
-          description: t(`worktreeDeletion.checks.${check.id}`),
-        }))"
+        v-if="!workspace"
+        :checks="displayChecks"
       />
-      <template v-if="plan">
+      <template v-if="workspace && inspection">
+        <p
+          v-if="!candidates.length"
+          class="muted"
+        >
+          {{ t('workspaceDeletion.empty') }}
+        </p>
+        <ul class="workspace-targets">
+          <li
+            v-for="candidate in candidates"
+            :key="candidate.path"
+            :style="{ '--depth': candidate.ancestors.length }"
+            :data-worktree-path="candidate.path"
+          >
+            <span
+              class="tree-indent"
+              aria-hidden="true"
+            >
+              <span
+                v-for="(_, index) in candidate.ancestors"
+                :key="index"
+                class="tree-guide"
+                :style="{ left: `${index * 1.4}em` }"
+              />
+              <span
+                v-if="candidate.ancestors.length"
+                class="tree-elbow"
+              />
+            </span>
+            <input
+              :id="`delete-${candidate.path}`"
+              type="checkbox"
+              :value="candidate.path"
+              :checked="selected.includes(candidate.path)"
+              :disabled="working || !!candidate.error || candidate.shared
+                || candidate.ancestors.some((ancestor) => checked.includes(ancestor.path))"
+              :aria-label="candidate.name"
+              @change="selectCandidate(candidate.path, $event)"
+            >
+            <v-tooltip
+              :attach="dialog ?? undefined"
+              :text="candidate.path"
+              :max-width="560"
+              location="top"
+            >
+              <template #activator="{ props: activatorProps }">
+                <label
+                  v-bind="activatorProps"
+                  :for="`delete-${candidate.path}`"
+                  class="target-name"
+                >
+                  <strong>{{ candidate.name }}</strong>
+                </label>
+              </template>
+            </v-tooltip>
+            <worktree-deletion-status
+              :key="`${inspection.token}:${candidate.path}`"
+              :path="candidate.path"
+              :name="candidate.name"
+              :target="candidate.target"
+              :references="candidate.references"
+              :workspace-id="workspace.id"
+              :token="inspection.token"
+              :error="candidate.error"
+              :inherited-from="candidate.ancestors.find((ancestor) =>
+                checked.includes(ancestor.path))?.name"
+              :disabled="working"
+              :repository-deleted="!!candidate.target?.repositoryDataOwner
+                && (pathKey(candidate.target.repositoryDataOwner) === candidate.path
+                  || selected.includes(pathKey(candidate.target.repositoryDataOwner)))"
+              :attach="dialog ?? undefined"
+            />
+          </li>
+        </ul>
+        <p class="warning">
+          {{ t('worktreeDeletion.irreversible') }}
+        </p>
+        <label class="remove-workspace-option">
+          <input
+            v-model="removeWorkspace"
+            type="checkbox"
+            data-remove-workspace
+            :disabled="working || !canRemoveWorkspace"
+          >
+          {{ t('workspaceDeletion.removeWorkspace') }}
+        </label>
+      </template>
+      <template v-else-if="plan">
+        <commit-merge-check
+          v-for="target in plan.worktrees.filter((target) =>
+            (!target.repositoryDataOwner || target.submoduleParent)
+            && target.head && !target.survivingRefs.length)"
+          :key="`${plan.token}:${target.path}`"
+          :label="plan.worktrees.length > 1
+            ? target.path.replaceAll('\\', '/').split('/').at(-1) : undefined"
+          :check="(options, signal) => app.workspaceService.checkWorktreeMerge(
+            plan!.token, target.path, options, signal)"
+          :disabled="working"
+        />
         <p class="warning">
           {{ t('worktreeDeletion.irreversible') }}
         </p>
         <p
-          v-if="plan.worktrees.some((target) => target.main)"
+          v-if="plan.worktrees.some((target) =>
+            target.repositoryDataOwner && !target.submoduleParent)"
           class="warning"
         >
           {{ t('worktreeDeletion.repositoryData') }}
@@ -311,7 +561,7 @@ onMounted(() => {
       :aria-label="t('worktreeDeletion.executionProgress')"
     >
       <ol
-        v-if="executionRows.length > 1"
+        v-if="executionRows.length > 1 || workspace"
         class="progress-list execution-targets"
       >
         <li
@@ -350,7 +600,7 @@ onMounted(() => {
         </li>
       </ol>
       <div
-        v-if="executionRows.length === 1 || !progress?.worktreePath || !working"
+        v-if="(executionRows.length === 1 && !workspace) || !progress?.worktreePath || !working"
         class="execution-status"
         :class="executionState"
         role="status"
@@ -449,6 +699,23 @@ onMounted(() => {
         {{ t('common.recheck') }}
       </button>
       <button
+        v-if="workspace && result?.remaining.length"
+        class="ws-button"
+        data-retry-workspace
+        :disabled="working"
+        @click="prepare"
+      >
+        {{ t('workspaceDeletion.retry') }}
+      </button>
+      <button
+        v-if="canRetryWorkspaceRemoval"
+        class="ws-button"
+        :disabled="working"
+        @click="retryWorkspaceRemoval"
+      >
+        {{ t('workspaceDeletion.retryRemove') }}
+      </button>
+      <button
         v-if="result?.recordErrors.length && result.cleanupToken"
         class="ws-button"
         :disabled="working"
@@ -462,7 +729,8 @@ onMounted(() => {
         :disabled="!canDelete"
         @click="remove"
       >
-        {{ t('worktreeDeletion.confirm') }}
+        {{ workspace ? t('workspaceDeletion.confirm', { count: selected.length })
+          : t('worktreeDeletion.confirm') }}
       </button>
     </footer>
   </dialog>
@@ -473,6 +741,23 @@ onMounted(() => {
   background: var(--ws-side); color: var(--ws-text); overflow: auto; }
 .delete-dialog::backdrop { background: #18223466; }
 .progress-list { list-style: none; padding: 0; margin: 1em 0; }
+.workspace-targets { list-style: none; padding: 0; margin: 1.5em 0;
+  max-height: 48vh; overflow: auto; }
+.workspace-targets > li { display: flex; align-items: center; gap: .6em;
+  min-height: 2.8em; margin: 0; padding-right: .4em; border-radius: .3em; }
+.workspace-targets > li:hover { background: var(--ws-active); }
+.workspace-targets input { flex-shrink: 0; margin: 0; width: 1em; height: 1em;
+  accent-color: var(--ws-blue); }
+.workspace-targets input:disabled { opacity: .5; }
+.target-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  cursor: pointer; }
+.target-name strong { font-size: .9em; font-weight: 500; }
+.tree-indent { position: relative; align-self: stretch;
+  flex: 0 0 calc(.4em + var(--depth) * 1.4em); }
+.tree-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ws-line); }
+.tree-elbow { position: absolute; right: 0; top: 50%; width: .9em; height: 1px;
+  background: var(--ws-line); }
+.remove-workspace-option { display: flex; gap: .6em; align-items: center; font-size: .9em; }
 .check-heading, .execution-status { display: flex; align-items: center; gap: .65em; }
 .check-icon { width: 1em; text-align: center; flex-shrink: 0; font-weight: 700; }
 .execution .pending { color: #9299a3; }

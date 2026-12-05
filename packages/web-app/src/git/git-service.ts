@@ -78,6 +78,7 @@ import {
 import { GitCheckoutError } from './git-checkout-error.js';
 import { readJsonEvents } from '../read-json-events.js';
 import { pullRequestLinksPath, pullRequestLinksSchema } from '@glink/protocol/git-hosting';
+import { commitMergeResultSchema } from '@glink/protocol/git';
 
 export class GitService {
   discardChanges(repoPath: string, paths: readonly string[]) {
@@ -276,6 +277,19 @@ export class GitService {
       throw new Error(interrupted);
     }
     return plan;
+  }
+
+  async checkBranchMerge(
+    token: string, options: { pullRequest?: string; refresh?: boolean }, signal: AbortSignal,
+  ) {
+    return commitMergeResultSchema.parse(await this._request<unknown>(
+      `${branchDeletionPath}/merge-check`, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, ...options }),
+      },
+    ));
   }
 
   deleteBranch(token: string) {

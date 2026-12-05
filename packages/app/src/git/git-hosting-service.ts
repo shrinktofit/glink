@@ -7,7 +7,9 @@ import {
   type GitHostingProvider,
   type GitHostingRepository,
   type PullRequestLinks,
+  type GitHostingRequestContext,
 } from '@glink/protocol/git-hosting';
+import { parseGitOriginURL } from '@glink/utils/git-origin-url';
 import type { ExtensionContributionSource } from '@glink/protocol/extension-main';
 import { runGit } from './run-git.ts';
 
@@ -45,13 +47,10 @@ export class GitHostingService {
     repoPath: string, ids: readonly string[], signal: AbortSignal,
   ): Promise<PullRequestLinks> {
     const readSignal = AbortSignal.any([signal, this._lifecycle.signal]);
-    const remotes = (await runGit(repoPath, ['remote'], { signal: readSignal })).trim().split('\n');
-    if (!remotes.includes('origin')) {
+    const origin = await this._origin(repoPath, readSignal);
+    if (!origin) {
       return { links: {} };
     }
-    const origin = (await runGit(repoPath, ['remote', 'get-url', 'origin'], {
-      signal: readSignal,
-    })).trim();
     const match = await this._repository(origin);
     readSignal.throwIfAborted();
     if (!match || match.source.signal.aborted) {
@@ -72,6 +71,38 @@ export class GitHostingService {
     return { links };
   }
 
+  async readRepository(repoPath: string, signal: AbortSignal) {
+    const readSignal = AbortSignal.any([signal, this._lifecycle.signal]);
+    const origin = await this._origin(repoPath, readSignal);
+    if (!origin) {
+      return undefined;
+    }
+    const match = await this._repository(origin);
+    readSignal.throwIfAborted();
+    if (!match) {
+      return undefined;
+    }
+    const requestSignal = AbortSignal.any([
+      readSignal,
+      match.source.signal,
+      AbortSignal.timeout(20000),
+    ]);
+    const credentials = new Map<string,
+      Promise<{ username: string; password: string } | undefined>>();
+    const context: GitHostingRequestContext = {
+      signal: requestSignal,
+      readCredential: (url) => {
+        let pending = credentials.get(url);
+        if (!pending) {
+          pending = this._readCredential(repoPath, origin, url, requestSignal);
+          credentials.set(url, pending);
+        }
+        return pending;
+      },
+    };
+    return { origin, repository: match.repository, context };
+  }
+
   close() {
     this._lifecycle.abort();
     this._contributions.unregisterPoint(gitHostingContributionPoint);
@@ -82,6 +113,60 @@ export class GitHostingService {
   private readonly _lifecycle = new AbortController();
   private readonly _providers = new Map<string, RegisteredProvider>();
   private readonly _repositories = new Map<string, Promise<MatchedRepository | undefined>>();
+
+  private async _origin(repoPath: string, signal?: AbortSignal) {
+    const remotes = (await runGit(repoPath, ['remote'], { signal })).trim().split('\n');
+    return remotes.includes('origin')
+      ? (await runGit(repoPath, ['remote', 'get-url', 'origin'], { signal })).trim()
+      : undefined;
+  }
+
+  private async _readCredential(
+    repoPath: string, origin: string, address: string, signal: AbortSignal,
+  ) {
+    const requested = new URL(address);
+    const parsed = parseGitOriginURL(origin);
+    if (requested.hostname.toLowerCase() !== parsed?.url.hostname.toLowerCase()
+      || !['https:', 'http:'].includes(requested.protocol)) {
+      throw new Error('API credential host does not match origin.');
+    }
+    const original = parsed?.url;
+    const url = original && ['http:', 'https:'].includes(original.protocol)
+      ? new URL(original)
+      : requested;
+    let output: string;
+    try {
+      output = await runGit(repoPath, [
+        '-c',
+        'credential.interactive=false',
+        'credential',
+        'fill',
+      ], {
+        input: `url=${url.href}\n\n`,
+        signal,
+        env: {
+          GIT_TERMINAL_PROMPT: '0',
+          GCM_INTERACTIVE: 'never',
+          GIT_ASKPASS: '',
+          SSH_ASKPASS: '',
+        },
+      });
+    } catch (cause: unknown) {
+      signal.throwIfAborted();
+      if (/(?:could not read (?:Username|Password).*terminal prompts disabled|unable to get password from user)/is
+        .test(String(cause))) {
+        return undefined;
+      }
+      throw new Error('Could not read saved Git credentials.', { cause });
+    }
+    const fields = new Map(output.split(/\r?\n/).filter(Boolean).map((line) => {
+      const position = line.indexOf('=');
+      return [line.slice(0, position), line.slice(position + 1)];
+    }));
+    const username = fields.get('username');
+    const password = fields.get('password');
+    return username !== undefined && password !== undefined ? { username, password } : undefined;
+  }
 
   private _repository(origin: string) {
     const existing = this._repositories.get(origin);

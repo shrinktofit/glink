@@ -12,6 +12,9 @@ export interface WorktreeDeletionTarget {
   survivingRefs: string[];
   detached: boolean;
   changes: boolean;
+  /** Worktree whose removal also deletes this repository's Git data. */
+  repositoryDataOwner?: string;
+  submoduleParent?: string;
 }
 
 export interface WorktreeDeletionReference {
@@ -27,6 +30,19 @@ export interface WorktreeDeletionPlan {
   worktreePath: string;
   worktrees: WorktreeDeletionTarget[];
   references: WorktreeDeletionReference[];
+}
+
+export interface WorkspaceWorktreeDeletionCandidate {
+  path: string;
+  projectNames: string[];
+  worktrees: WorktreeDeletionTarget[];
+  references: WorktreeDeletionReference[];
+  error?: string;
+}
+
+export interface WorkspaceWorktreeDeletionInspection {
+  token: string;
+  candidates: WorkspaceWorktreeDeletionCandidate[];
 }
 
 export interface WorktreeDeletionResult {

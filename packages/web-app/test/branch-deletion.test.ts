@@ -7,6 +7,7 @@ import {
   branchDeletionChecks,
   BranchDeletionCheck,
   PreflightState,
+  CommitMergeStatus,
   type BranchDeletionPlan,
 } from '@glink/protocol/git';
 import { GitService } from '../src/git/git-service.ts';
@@ -30,6 +31,13 @@ const safePlan: BranchDeletionPlan = {
 
 function openDialog() {
   const service = new GitService();
+  vi.spyOn(service, 'checkBranchMerge').mockResolvedValue({
+    status: CommitMergeStatus.unconfirmed,
+    head: safePlan.commit,
+    total: 1,
+    uncovered: 1,
+    pullRequests: [],
+  });
   const prepare = vi.spyOn(service, 'planBranchDeletion').mockResolvedValue(safePlan);
   const remove = vi.spyOn(service, 'deleteBranch').mockResolvedValue({
     branch: safePlan.branch,
@@ -92,7 +100,7 @@ describe('Branch deletion confirmation and repository context menu', () => {
     });
     await wrapper.get('footer button:nth-child(2)').trigger('click');
     await flushPromises();
-    expect(wrapper.get('.preflight-checks > .warn').text()).toContain('删除后可能丢失提交历史');
+    expect(wrapper.get('.commit-merge-check.warning').text()).toContain('has not been confirmed');
     expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(false);
     expect(remove).not.toHaveBeenCalled();
     await wrapper.get('button.destructive').trigger('click');
