@@ -2000,6 +2000,7 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     const [unbornStatus] = await request<WorkspaceProjectStatus[]>(`workspaces/${empty.id}/status`);
     expect(unbornStatus.aheadCount).toBeUndefined();
     expect(unbornStatus.error).toBeUndefined();
+    expect(unbornStatus.amendBlockedReason).toContain('HEAD');
   }, 60000);
 
   it('filters project history before applying the workspace commit limit', async () => {
@@ -2296,6 +2297,53 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     expect(await git(c, 'diff')).toContain('+change 2');
   }, 60000);
 
+  it('amends and appends to a root commit without a workspace baseline', async () => {
+    /// @case A root-only project chooses no baseline, edits its message, and appends staged work.
+    /// @expect Both operations keep a single root commit and preserve all unstaged changes.
+    const path = await repository('no-baseline');
+    const workspace = await create([path]);
+    const project = workspace.projects[0];
+    const route = `workspaces/${workspace.id}`;
+    await request(`${route}/projects/${project.id}`, 'PATCH', {
+      ...project,
+      baseline: undefined,
+      dependencyIds: [],
+    });
+    const saved = await request<WorkspaceDocument>(route);
+    expect(saved.projects[0].baseline).toBeUndefined();
+    const status = async () => (await request<WorkspaceProjectStatus[]>(`${route}/status`))[0];
+    const before = await status();
+    expect(before.amendBlockedReason).toBeUndefined();
+    const amended = await request<WorkspaceCommitResult>(`${route}/commit`, 'POST', {
+      projectIds: [project.id],
+      message: 'Revised root',
+      amend: true,
+      expected: [before],
+    });
+    expect(amended.failed).toBeUndefined();
+    expect(amended.committed).toHaveLength(1);
+    await writeFile(join(path, 'file.txt'), 'staged\n');
+    await stage(saved, project.id);
+    await writeFile(join(path, 'file.txt'), 'keep unstaged\n');
+    const expected = await status();
+    expect(expected.amendBlockedReason).toBeUndefined();
+    const appended = await request<WorkspaceCommitResult>(`${route}/commit`, 'POST', {
+      projectIds: [project.id],
+      amend: true,
+      noEdit: true,
+      expected: [expected],
+    });
+    expect(appended.failed).toBeUndefined();
+    expect(appended.committed).toHaveLength(1);
+    expect(await git(path, 'rev-list', '--count', 'HEAD')).toBe('1');
+    expect(await git(path, 'log', '-1', '--format=%s')).toBe('Revised root');
+    expect(await git(path, 'show', 'HEAD:file.txt')).toBe('staged');
+    expect(await readFile(join(path, 'file.txt'), 'utf8')).toBe('keep unstaged\n');
+    const history = await request<{ commits: WorkspaceCommit[] }>(`${route}/commits`);
+    expect(history.commits.map((commit) => commit.sha)).toEqual([appended.committed[0].sha]);
+    expect((await request<WorkspaceDocument>(route)).projects[0].baseline).toBeUndefined();
+  }, 60000);
+
   it('appends one project, preserving its message and amend protections', async () => {
     /// @case Append above baseline, then retry with stale, baseline and multi-project targets.
     /// @expect Preserve the original message and unstaged work; reject all invalid targets.
@@ -2341,9 +2389,9 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     expect(await git(a, 'diff', '--cached')).toContain('+cannot amend baseline');
   }, 60000);
 
-  it('requires a strict base ancestor independently of the amend selection limit', async () => {
-    /// @case Selected projects can be at, before, after or divergent from their bases.
-    /// @expect Every project must pass ancestry validation before the separate one-project rule.
+  it('protects a configured baseline independently of the amend selection limit', async () => {
+    /// @case Projects move around their bases, then one explicitly clears its base.
+    /// @expect Enforce configured ancestry and the one-project limit; allow amend without a base.
     const a = await repository('a');
     const b = await repository('b');
     const workspace = await create([a, b]);
@@ -2379,7 +2427,18 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
       baseline: undefined,
       dependencyIds: [],
     });
-    expect((await attempt([project.id])).error).toContain('基线');
+    await writeFile(join(a, 'file.txt'), 'unbounded changes\n');
+    await stage(workspace, project.id);
+    const unbounded = await statuses();
+    expect(unbounded[0].amendBlockedReason).toBeUndefined();
+    const amended = await request<WorkspaceCommitResult>(`${route}/commit`, 'POST', {
+      projectIds: [project.id],
+      message: 'No baseline',
+      amend: true,
+      expected: unbounded,
+    });
+    expect(amended.failed).toBeUndefined();
+    expect(amended.committed).toHaveLength(1);
   }, 60000);
 
   it('amends one project without absorbing unstaged edits or touching its parent', async () => {

@@ -79,12 +79,12 @@ export async function readProjectStatus(
   let baseAmendBlockedReason: string | undefined;
   let aheadCount: number | undefined;
   const baselineCommit = project.baseline?.commit;
-  if (!status.head || !baselineCommit) {
-    baseAmendBlockedReason = '需要有效的 HEAD 和基线才能修订。';
+  if (!status.head) {
+    baseAmendBlockedReason = '需要有效的 HEAD 才能修订。';
   } else if (status.head === baselineCommit) {
     aheadCount = 0;
     baseAmendBlockedReason = 'HEAD 必须位于基线之后才能修订。';
-  } else {
+  } else if (baselineCommit) {
     const counts = await runGit(project.worktreePath, [
       'rev-list',
       '--left-right',

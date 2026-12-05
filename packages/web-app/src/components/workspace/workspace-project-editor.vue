@@ -114,10 +114,11 @@ async function save() {
       <div class="ws-field">
         <span>{{ t('workspace.binding') }}</span>
         <git-ref-select
-          v-model="binding"
+          :model-value="binding"
           :references="references"
           :label="t('workspace.binding')"
           :disabled="busy || loadingReferences"
+          @update:model-value="binding = $event!"
         >
           <template
             v-if="missingAssociation"

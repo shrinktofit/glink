@@ -20,27 +20,30 @@ const props = defineProps<{
 }>();
 const baseline = defineModel<ProjectBaseline>();
 const emit = defineEmits<{ validity: [valid: boolean] }>();
-const selection = ref<GitRevision>({
-  kind: baseline.value?.ref
-    ? baseline.value.ref.startsWith('refs/tags/') ? GitRevisionKind.tag : GitRevisionKind.branch
-    : GitRevisionKind.commit,
-  revision: baseline.value?.ref ?? baseline.value?.commit ?? '',
-});
+const selection = ref<GitRevision | undefined>(baseline.value
+  ? {
+    kind: baseline.value.ref
+      ? baseline.value.ref.startsWith('refs/tags/') ? GitRevisionKind.tag : GitRevisionKind.branch
+      : GitRevisionKind.commit,
+    revision: baseline.value.ref ?? baseline.value.commit,
+  }
+  : undefined);
 const comparison = ref<BaselineRefComparison>();
 const pending = ref(false);
 const error = ref('');
 let controller: AbortController | undefined;
 
-const valid = computed(() => !pending.value && (selection.value.kind === GitRevisionKind.commit
-  ? !selection.value.revision || /^[a-f0-9]{4,64}$/i.test(selection.value.revision)
-  : !!baseline.value?.ref && selection.value.revision === baseline.value.ref));
+const valid = computed(() => !pending.value && (!selection.value
+  || (selection.value.kind === GitRevisionKind.commit
+    ? /^[a-f0-9]{4,64}$/i.test(selection.value.revision)
+    : !!baseline.value?.ref && selection.value.revision === baseline.value.ref)));
 watch(valid, (value) => emit('validity', value), { immediate: true });
 
 const changed = computed(() => comparison.value?.state === BaselineRefState.available
   && comparison.value.commit !== baseline.value?.commit);
 const tooltip = computed(() => {
   const result = comparison.value;
-  const name = selection.value.revision.replace(/^refs\/(heads|remotes|tags)\//, '');
+  const name = selection.value?.revision.replace(/^refs\/(heads|remotes|tags)\//, '');
   if (result?.state === BaselineRefState.missing) {
     return t('workspace.refMissing', { name });
   }
@@ -86,16 +89,21 @@ async function check(value: ProjectBaseline & { ref: string }, selecting = false
   }
 }
 
-function select(value: GitRevision) {
+function select(value: GitRevision | undefined) {
   controller?.abort();
   pending.value = false;
+  comparison.value = undefined;
+  error.value = '';
+  if (!value) {
+    selection.value = undefined;
+    baseline.value = undefined;
+    return;
+  }
   const revision = value.kind === GitRevisionKind.commit
-    && selection.value.kind !== GitRevisionKind.commit
+    && selection.value?.kind !== GitRevisionKind.commit
     ? baseline.value?.commit ?? value.revision
     : value.revision;
   selection.value = { ...value, revision };
-  comparison.value = undefined;
-  error.value = '';
   if (value.kind === GitRevisionKind.commit) {
     baseline.value = revision ? { commit: revision } : undefined;
     return;
@@ -129,7 +137,7 @@ onUnmounted(() => controller?.abort());
       :references="references"
       :disabled="disabled"
       :label="t('workspace.baseline')"
-      optional
+      :empty-label="t('workspace.noBaseline')"
       @update:model-value="select"
     >
       <template #actions>

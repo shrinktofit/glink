@@ -502,6 +502,7 @@ export default {
     invalidBinding: '关联的引用不存在或未指向提交。',
     submoduleDependency: 'Git 子模块自动建立的依赖。',
     baseline: '基线',
+    noBaseline: '无基线',
     checkingBaseline: '正在检查基线引用',
     syncBaseline: '同步基线',
     missingBaselineRef: '基线引用不存在',

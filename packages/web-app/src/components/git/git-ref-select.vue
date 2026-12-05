@@ -10,18 +10,22 @@ const props = defineProps<{
   references: readonly GitReferenceOption[];
   label: string;
   disabled?: boolean;
-  optional?: boolean;
+  emptyLabel?: string;
 }>();
-const selection = defineModel<GitRevision>({ required: true });
+const selection = defineModel<GitRevision | undefined>({ required: true });
 const choices = computed(() => [
   { kind: GitRevisionKind.branch, label: t('git.branch') },
   { kind: GitRevisionKind.tag, label: t('git.tag') },
   { kind: GitRevisionKind.commit, label: t('git.commit') },
 ]);
 const kind = computed({
-  get: () => selection.value.kind,
-  set: (kind: GitRevisionKind) => {
-    const selected = props.references.find((option) => option.ref === selection.value.revision);
+  get: () => selection.value?.kind,
+  set: (kind: GitRevisionKind | undefined) => {
+    if (kind === undefined) {
+      selection.value = undefined;
+      return;
+    }
+    const selected = props.references.find((option) => option.ref === selection.value?.revision);
     selection.value = {
       kind,
       revision: kind === GitRevisionKind.commit ? selected?.commit ?? '' : '',
@@ -29,9 +33,9 @@ const kind = computed({
   },
 });
 const revision = computed({
-  get: () => selection.value.revision,
+  get: () => selection.value?.revision ?? '',
   set: (revision: string) => {
-    selection.value = { ...selection.value, revision };
+    selection.value = { ...selection.value!, revision };
   },
 });
 const options = computed(() => props.references.filter((option) => option.kind === kind.value));
@@ -43,6 +47,7 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
   <div class="git-ref-field">
     <div
       class="git-ref-select"
+      :class="{ empty: !selection }"
       :aria-label="label"
     >
       <select
@@ -52,6 +57,12 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
         :disabled="disabled"
       >
         <option
+          v-if="emptyLabel"
+          :value="undefined"
+        >
+          {{ emptyLabel }}
+        </option>
+        <option
           v-for="choice in choices"
           :key="choice.kind"
           :value="choice.kind"
@@ -60,18 +71,18 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
         </option>
       </select>
       <git-ref-picker
-        v-if="kind !== GitRevisionKind.commit"
+        v-if="selection && kind !== GitRevisionKind.commit"
         v-model="revision"
         :references="options"
         :label="label"
         :disabled="disabled"
       />
       <input
-        v-else
+        v-else-if="selection"
         v-model="revision"
         :aria-label="label"
         :disabled="disabled"
-        :required="!optional"
+        required
         :aria-invalid="invalid"
         pattern="[a-fA-F0-9]{4,64}"
         :title="t('git.invalidCommitHash')"
@@ -80,7 +91,7 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
         spellcheck="false"
       >
       <div
-        v-if="$slots.actions"
+        v-if="$slots.actions && selection"
         class="ref-actions"
       >
         <slot name="actions" />
@@ -111,6 +122,7 @@ const invalid = computed(() => kind.value === GitRevisionKind.commit
   border: 1px solid var(--ws-line);
   border-radius: 0.45em;
 }
+.empty .ref-kind { flex: 1; }
 .reference-select,
 input {
   flex: 1;

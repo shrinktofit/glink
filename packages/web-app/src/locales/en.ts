@@ -516,6 +516,7 @@ export default {
     invalidBinding: 'The binding reference does not exist or does not point to a commit.',
     submoduleDependency: 'Dependency created automatically by a Git submodule.',
     baseline: 'Baseline',
+    noBaseline: 'No baseline',
     checkingBaseline: 'Checking baseline reference',
     syncBaseline: 'Sync baseline',
     missingBaselineRef: 'Baseline reference is missing',
