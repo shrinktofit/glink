@@ -2,7 +2,6 @@
 import { useI18n } from 'vue-i18n';
 import { inject, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
-import type { WorkspaceSummary } from '@glink/protocol/workspace';
 import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
 import WorkspaceActions from './workspace-actions.vue';
@@ -12,8 +11,6 @@ const app = inject(appKey)!;
 const router = useRouter();
 const catalog = app.catalog;
 const dialog = useTemplateRef<HTMLDialogElement>('create-dialog');
-const removal = ref<WorkspaceSummary>();
-const removeDialog = useTemplateRef<HTMLDialogElement>('remove-dialog');
 const name = ref('');
 const paths = ref('');
 const busy = ref(false);
@@ -51,20 +48,6 @@ async function create() {
     busy.value = false;
   }
 }
-
-async function remove() {
-  busy.value = true;
-  error.value = '';
-  try {
-    await app.workspaceService.remove(removal.value!.id);
-    await app.refreshCatalog();
-    removeDialog.value!.close();
-  } catch (cause: unknown) {
-    error.value = String(cause);
-  } finally {
-    busy.value = false;
-  }
-}
 </script>
 
 <template>
@@ -88,7 +71,7 @@ async function remove() {
       </button>
     </header>
     <p
-      v-if="error && !dialog?.open && !removeDialog?.open"
+      v-if="error && !dialog?.open"
       class="ws-error"
       role="alert"
     >
@@ -104,7 +87,7 @@ async function remove() {
         :workspace="workspace"
         :disabled="busy"
       >
-        <template #activator="{ props: menuProps, openContext }">
+        <template #activator="{ props: menuProps, openContext, removeWorkspace }">
           <article
             class="workspace-card ws-panel"
             @contextmenu="openContext"
@@ -168,11 +151,8 @@ async function remove() {
             <button
               class="remove muted"
               :aria-label="t('workspace.removeNamed', { name: workspace.name })"
-              @click="
-                removal = workspace;
-                error = '';
-                removeDialog!.showModal();
-              "
+              :disabled="busy"
+              @click="removeWorkspace"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -229,36 +209,6 @@ async function remove() {
             :disabled="busy || !name.trim()"
           >
             {{ busy ? t('workspace.creating') : t('workspace.createAction') }}
-          </button>
-        </div>
-      </form>
-    </dialog>
-    <dialog ref="remove-dialog">
-      <form @submit.prevent="remove">
-        <h2>{{ t('workspace.removeTitle', { name: removal?.name }) }}</h2>
-        <p class="remove-note muted">
-          {{ t('workspace.removeHint') }}
-        </p>
-        <p
-          v-if="error"
-          class="ws-error"
-          role="alert"
-        >
-          {{ error }}
-        </p>
-        <div class="ws-actions">
-          <button
-            type="button"
-            class="ws-button"
-            :disabled="busy"
-            @click="removeDialog!.close()"
-          >
-            {{ t('common.cancel') }}
-          </button><button
-            class="ws-button"
-            :disabled="busy"
-          >
-            {{ t('common.remove') }}
           </button>
         </div>
       </form>
@@ -351,8 +301,5 @@ svg {
 @media (max-width: 600px) {
   .workspace-starter { padding: 1em 0.5em; }
   .workspace-open { gap: 0.7em; }
-}
-.remove-note {
-  padding: 1.5em 0;
 }
 </style>

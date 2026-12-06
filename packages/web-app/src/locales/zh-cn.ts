@@ -589,6 +589,7 @@ export default {
     duplicateName: '工作区名称重复，无法确定要打开的工作区。',
     notFound: '找不到工作区“{name}”。',
     create: '创建工作区',
+    removeAction: '删除工作区…',
     removeNamed: '移除工作区 {name}',
     noWorkspaces: '暂无工作区',
     directoryPlaceholder: '每行一个目录，也可以稍后添加',

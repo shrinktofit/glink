@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { VMenu } from 'vuetify/components/VMenu';
 import { VList } from 'vuetify/components/VList';
 import WorktreeDeleteDialog from '../git/worktree-delete-dialog.vue';
+import WorkspaceRemoveDialog from './workspace-remove-dialog.vue';
 
 const props = defineProps<{
   workspace: { id: string; name: string };
@@ -13,6 +14,7 @@ const { t } = useI18n();
 const menu = ref(false);
 const position = ref<[number, number]>();
 const deleting = ref(false);
+const removing = ref(false);
 watch(menu, (opened) => {
   if (!opened) {
     position.value = undefined;
@@ -26,6 +28,11 @@ function openContext(event: MouseEvent) {
     position.value = [event.clientX, event.clientY];
     menu.value = true;
   }
+}
+
+function openRemoval() {
+  menu.value = false;
+  removing.value = true;
 }
 </script>
 
@@ -42,6 +49,7 @@ function openContext(event: MouseEvent) {
         name="activator"
         :props="menuProps"
         :open-context="openContext"
+        :remove-workspace="openRemoval"
       >
         <button
           v-bind="menuProps"
@@ -86,12 +94,25 @@ function openContext(event: MouseEvent) {
       >
         {{ t('workspaceDeletion.action') }}
       </button>
+      <button
+        role="menuitem"
+        class="danger"
+        :disabled="disabled"
+        @click="openRemoval"
+      >
+        {{ t('workspace.removeAction') }}
+      </button>
     </v-list>
   </v-menu>
   <worktree-delete-dialog
     v-if="deleting"
     :workspace="workspace"
     @close="deleting = false"
+  />
+  <workspace-remove-dialog
+    v-if="removing"
+    :workspace="workspace"
+    @close="removing = false"
   />
 </template>
 

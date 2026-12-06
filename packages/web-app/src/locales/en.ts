@@ -608,6 +608,7 @@ export default {
     duplicateName: 'Multiple workspaces have this name.',
     notFound: 'Workspace “{name}” was not found.',
     create: 'Create workspace',
+    removeAction: 'Delete workspace…',
     removeNamed: 'Remove workspace {name}',
     noWorkspaces: 'No workspaces',
     directoryPlaceholder: 'One directory per line; you can add more later',
