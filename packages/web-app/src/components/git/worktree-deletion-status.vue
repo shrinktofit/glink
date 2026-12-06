@@ -49,10 +49,10 @@ const checkStates = computed(() => ({
     ? PreflightState.error
     : !props.target.head || result.value?.baseline?.merged
       ? PreflightState.ok
-      : result.value?.status === CommitMergeStatus.confirmed
-        ? PreflightState.note
-        : loading.value
-          ? PreflightState.inProgress
+      : loading.value
+        ? PreflightState.inProgress
+        : result.value?.status === CommitMergeStatus.confirmed
+          ? PreflightState.note
           : PreflightState.warn,
 }));
 const state = computed(() => {
@@ -84,6 +84,9 @@ const commitSummary = computed(() => {
   if (baseline?.merged) {
     return t('workspaceDeletion.mergedBaseline', { baseline: label });
   }
+  if (loading.value) {
+    return t('commitMerge.checking');
+  }
   if (result.value?.status === CommitMergeStatus.confirmed) {
     const refs = result.value.containingRefs?.length
       ? result.value.containingRefs
@@ -106,9 +109,6 @@ const commitSummary = computed(() => {
       contained,
       baseline: label,
     });
-  }
-  if (loading.value && !result.value?.baseline?.merged) {
-    return t('commitMerge.checking');
   }
   return result.value?.status === CommitMergeStatus.partial
     ? t('commitMerge.partial', { count: result.value.uncovered })
@@ -162,6 +162,7 @@ async function check() {
         :class="state"
         :aria-label="t('workspaceDeletion.checks', { name })
           + '：' + t(`workspaceDeletion.severity.${state}`)"
+        :aria-busy="loading"
         data-worktree-status
       >
         <preflight-state-icon :state="state" />
@@ -300,6 +301,21 @@ async function check() {
       </p>
     </section>
   </v-menu>
+  <span
+    v-if="loading"
+    class="merge-progress muted"
+    role="status"
+    aria-live="polite"
+  >
+    <v-progress-circular
+      v-if="state !== PreflightState.inProgress"
+      indeterminate
+      :size="12"
+      :width="2"
+      aria-hidden="true"
+    />
+    {{ t('commitMerge.checkingPullRequests') }}
+  </span>
 </template>
 
 <style scoped lang="less">
@@ -314,6 +330,8 @@ async function check() {
 .warn { color: #a9750a; }
 .error { color: #c13b35; }
 .note { color: var(--ws-muted); }
+.merge-progress { display: inline-flex; align-items: center; gap: .4em;
+  font-size: .8em; white-space: nowrap; }
 .worktree-inspection { width: min(25em, calc(100vw - 3em)); padding: 1em;
   border: 1px solid var(--ws-line); border-radius: .55em;
   background: var(--ws-side); color: var(--ws-text); box-shadow: 0 .4em 1.5em #18223420;

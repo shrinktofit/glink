@@ -361,6 +361,7 @@ export default {
   },
   commitMerge: {
     checking: '正在查询平台合并记录…',
+    checkingPullRequests: '正在查询 PR…',
     merged: '改动已通过 PR 合入',
     retained: '提交已被其它引用包含',
     partial: '仍有 {count} 个提交未确认合入',

@@ -368,6 +368,7 @@ export default {
   },
   commitMerge: {
     checking: 'Checking merge records…',
+    checkingPullRequests: 'Checking PRs…',
     merged: 'Changes merged',
     retained: 'Commit is contained in another reference',
     partial: '{count} commits remain unconfirmed',

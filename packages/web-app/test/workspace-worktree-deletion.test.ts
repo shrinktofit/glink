@@ -262,6 +262,8 @@ describe('Workspace worktree deletion selection and completion', () => {
         });
       const status = wrapper.get('[data-worktree-status]');
       expect(status.classes()).toContain('ok');
+      expect(status.attributes('aria-busy')).toBe('true');
+      expect(wrapper.get('[role="status"]').text()).toContain('Checking PRs');
       await status.trigger('click');
       await vi.waitFor(() => expect(wrapper.text()).toContain('Merged into baseline main'));
       if (fail) {
@@ -278,11 +280,58 @@ describe('Workspace worktree deletion selection and completion', () => {
       }
       await flushPromises();
       expect(status.classes()).toContain('ok');
+      expect(status.attributes('aria-busy')).toBe('false');
+      expect(wrapper.find('[role="status"]').exists()).toBe(false);
       if (!fail) {
         const link = wrapper.get('.commit-status a');
         expect(link.text()).toBe('(#7)');
         expect(link.attributes('href')).toBe('https://forge.invalid/owner/repo/pulls/7');
       }
+    },
+  );
+
+  it.each([false, true])('shows a pending PR query after local retention: dirty %s',
+    async (dirty) => {
+      /// @case Git confirms a topic ref contains HEAD while the baseline PR query is pending.
+      /// @expect Keep query progress visible even beside a warning.
+      /// Show unconfirmed only on completion.
+      const entry = candidate('topic');
+      entry.worktrees[0].changes = dirty;
+      entry.worktrees[0].survivingRefs = ['refs/heads/topic'];
+      const local: CommitMergeResult = {
+        status: CommitMergeStatus.confirmed,
+        head: 'a'.repeat(40),
+        total: 0,
+        uncovered: 0,
+        pullRequests: [],
+        containingRefs: ['refs/heads/topic'],
+        baseline: { ref: 'refs/heads/main', commit: 'b'.repeat(40), merged: false },
+      };
+      const pending = Promise.withResolvers<CommitMergeResult>();
+      const { wrapper } = await openDialog([entry],
+        async (_token, _path, _options, _signal, onUpdate) => {
+          onUpdate!(local);
+          return pending.promise;
+        });
+      const status = wrapper.get('[data-worktree-status]');
+      expect(status.attributes('aria-busy')).toBe('true');
+      expect(wrapper.get('.workspace-targets [role="status"]').text()).toContain('Checking PRs');
+      if (dirty) {
+        expect(status.classes()).toContain('warn');
+      }
+      await status.trigger('click');
+      await vi.waitFor(() => expect(wrapper.find('.worktree-inspection').exists()).toBe(true));
+      expect(wrapper.get('.commit-status').text()).toContain('Checking merge records');
+      expect(wrapper.get('.commit-status').text()).not.toContain('unconfirmed');
+      expect(wrapper.find('.merge-actions').exists()).toBe(false);
+
+      pending.resolve(local);
+      await flushPromises();
+      expect(status.attributes('aria-busy')).toBe('false');
+      expect(status.classes()).toContain(dirty ? 'warn' : 'note');
+      expect(wrapper.find('.workspace-targets [role="status"]').exists()).toBe(false);
+      expect(wrapper.get('.commit-status').text()).toContain('baseline main is unconfirmed');
+      expect(wrapper.find('.merge-actions').exists()).toBe(true);
     },
   );
 
