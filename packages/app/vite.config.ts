@@ -31,6 +31,7 @@ export default defineConfig({
       external: [
         'electron',
         'original-fs',
+        /^@glink\/shell(?:\/|$)/,
         ...builtinModules,
         /^node:/,
       ],

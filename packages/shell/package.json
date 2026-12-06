@@ -1,0 +1,33 @@
+{
+  "name": "@glink/shell",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./editors": "./lib/editors.js",
+    "./file-manager": "./lib/file-manager.js"
+  },
+  "files": [
+    "lib",
+    "!lib/**/*.map",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "tsc -b test/tsconfig.json && vitest run"
+  },
+  "dependencies": {
+    "app-path": "^4.0.0",
+    "which": "^7.0.0"
+  },
+  "optionalDependencies": {
+    "registry-js": "^1.16.1"
+  },
+  "devDependencies": {
+    "@shrinktofit/tsconfigs": "catalog:",
+    "@types/node": "catalog:",
+    "@types/which": "^3.0.4",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

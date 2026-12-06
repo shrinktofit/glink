@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n';
 import { computed } from 'vue';
 import { VTooltip } from 'vuetify/components/VTooltip';
 import type { GitWorktree } from '@glink/protocol/git';
+import OpenInVisualStudioCodeMenuItem from '../open-in-visual-studio-code-menu-item.vue';
 
 const { t } = useI18n();
 
@@ -16,6 +17,7 @@ const emit = defineEmits<{
   deleteBranch: [branch: string];
   pushBranch: [branch: string];
   checkoutBranch: [branch: string];
+  openEditor: [];
 }>();
 // Preserve Git's worktree list order, including its main-worktree-first ordering.
 const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
@@ -51,6 +53,12 @@ const checkoutWorktree = computed(() => props.worktrees.find((worktree) =>
       </span>
     </template>
   </v-tooltip>
+  <open-in-visual-studio-code-menu-item
+    v-if="checkoutWorktree"
+    :directories="[checkoutWorktree.path]"
+    :disabled="disabled"
+    @invoked="emit('openEditor')"
+  />
   <hr
     v-if="checkoutWorktree"
     role="separator"

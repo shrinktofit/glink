@@ -12,6 +12,7 @@ import { GitView } from './git-navigation.js';
 import GitBranchMenuItems from './git-branch-menu-items.vue';
 import type { WorktreeModificationResult } from '../../git/use-worktree-modifications.ts';
 import { useExpansionState } from '../../ui-state/use-expansion-state.ts';
+import OpenInVisualStudioCodeMenuItem from '../open-in-visual-studio-code-menu-item.vue';
 
 const { t } = useI18n();
 
@@ -396,21 +397,29 @@ function fetchContext() {
         role="menu"
         :aria-label="t('git.navigationActions')"
       >
-        <button
-          v-if="context.kind === SidebarMenuKind.worktree"
-          role="menuitem"
-          class="danger"
-          :disabled="busy"
-          @click="app.deleteWorktreePath.value = context.path; context = undefined"
-        >
-          {{ t('worktreeDeletion.title') }}
-        </button>
+        <template v-if="context.kind === SidebarMenuKind.worktree">
+          <open-in-visual-studio-code-menu-item
+            :directories="[context.path]"
+            :disabled="busy"
+            @invoked="context = undefined"
+          />
+          <hr role="separator">
+          <button
+            role="menuitem"
+            class="danger"
+            :disabled="busy"
+            @click="app.deleteWorktreePath.value = context.path; context = undefined"
+          >
+            {{ t('worktreeDeletion.title') }}
+          </button>
+        </template>
         <git-branch-menu-items
           v-else-if="context.kind === SidebarMenuKind.branch"
           :branch="context.branch"
           :worktrees="overview?.worktrees ?? []"
           :disabled="busy"
           @open-worktree="emit('openRepository', $event); context = undefined"
+          @open-editor="context = undefined"
           @delete-branch="emit('deleteBranch', $event); context = undefined"
           @push-branch="emit('pushBranch', $event); context = undefined"
           @checkout-branch="emit('checkoutBranch', $event); context = undefined"

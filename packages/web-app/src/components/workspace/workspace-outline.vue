@@ -16,6 +16,7 @@ import WorkspaceProjectDisableDialog from './workspace-project-disable-dialog.vu
 import WorktreeStateIcon, { WorktreeState } from './worktree-state-icon.vue';
 import WorkspaceActions from './workspace-actions.vue';
 import WorktreeDeleteDialog from '../git/worktree-delete-dialog.vue';
+import OpenInVisualStudioCodeMenuItem from '../open-in-visual-studio-code-menu-item.vue';
 import {
   ProjectDisableConfirmationError,
 } from '../../workspace/project-disable-confirmation-error.js';
@@ -57,9 +58,11 @@ const enabledProjects = computed(() =>
 const selectedProject = computed(() =>
   props.workspace.projects.find((project) => project.id === context.value?.id),
 );
-const deletionProjectIds = computed(() => !context.value?.id
+const contextProjectIds = computed(() => !context.value?.id
   ? []
   : props.selected.includes(context.value.id) ? [...props.selected] : [context.value.id]);
+const contextDirectories = computed(() => contextProjectIds.value.map((id) =>
+  props.workspace.projects.find((project) => project.id === id)!.worktreePath));
 
 function status(id: string) {
   return props.statuses.find((item) => item.projectId === id);
@@ -349,6 +352,11 @@ defineExpose({ edit, menu });
           >
             {{ t('git.openWorktree') }}
           </button>
+          <open-in-visual-studio-code-menu-item
+            :directories="contextDirectories"
+            :disabled="busy || working"
+            @invoked="context = undefined"
+          />
           <button
             role="menuitem"
             :disabled="busy || working"
@@ -382,12 +390,12 @@ defineExpose({ edit, menu });
             class="danger"
             :disabled="busy || working"
             @click="
-              deleting = deletionProjectIds;
+              deleting = contextProjectIds;
               context = undefined;
             "
           >
-            {{ deletionProjectIds.length > 1
-              ? t('workspaceDeletion.selectedAction', { count: deletionProjectIds.length })
+            {{ contextProjectIds.length > 1
+              ? t('workspaceDeletion.selectedAction', { count: contextProjectIds.length })
               : t('workspaceDeletion.action') }}
           </button>
         </template>

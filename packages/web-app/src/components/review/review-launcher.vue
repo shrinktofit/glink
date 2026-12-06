@@ -41,7 +41,6 @@ const review = useReviewStore();
   display: flex;
   align-items: center;
   gap: 0.55em;
-  margin-left: auto;
   padding: 0.4em 0.7em;
   border: 1px solid var(--ws-line);
   color: var(--ws-muted);

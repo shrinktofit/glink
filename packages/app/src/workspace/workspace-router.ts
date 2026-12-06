@@ -30,6 +30,7 @@ import { readBaselineComparison, readProjectReferences } from './project-referen
 import { readJson, streamJson } from '../http-responses.ts';
 import { CommitMergeService } from '../git/commit-merge-service.ts';
 import { z } from 'zod';
+import { createShellRouter } from '../shell-router.ts';
 
 export async function createGlinkRouter(options: {
   glinkHome: string;
@@ -44,6 +45,8 @@ export async function createGlinkRouter(options: {
     maxSize: 1024 * 1024,
     onError: (c) => c.json({ error: 'Request body is too large.' }, 413),
   });
+
+  router.route('/shell', createShellRouter(options.glinkHome));
 
   const branches = new Hono();
   branches.use('*', limit);

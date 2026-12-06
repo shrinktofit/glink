@@ -1,6 +1,16 @@
 import { en } from 'vuetify/locale';
 
 export default {
+  shell: {
+    openOptions: 'Open in…',
+    openInFileManager: 'Open in {name}',
+    fileManager: 'File Manager',
+    openInVisualStudioCode: 'Open in VS Code',
+    applicationPath: 'VS Code location',
+    applicationPathHint: 'Enter the application path (.exe on Windows, .app on macOS), '
+      + 'or leave blank to detect automatically. The location is saved on the Glink host.',
+    retry: 'Try again',
+  },
   imageDiff: {
     comparison: 'Image comparison',
     split: 'Side by side',

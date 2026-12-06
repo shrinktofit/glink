@@ -41,6 +41,7 @@ export default defineConfig([
       'packages/extension-*/**/*.ts',
       'packages/contribution-point-service/**/*.ts',
       'packages/utils/**/*.ts',
+      'packages/shell/**/*.ts',
       'packages/merge-editor/scripts/**/*.ts',
     ],
     extends: [node.configs.recommended],

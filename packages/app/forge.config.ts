@@ -8,7 +8,7 @@ const config: ForgeConfig = {
     executableName: 'Glink',
     appBundleId: 'dev.glink.app',
     icon: fileURLToPath(new URL('./assets/icon.ico', import.meta.url)),
-    asar: true,
+    asar: { unpack: '**/app-path/main' },
     // pnpm deploy already selected and materialized the production dependencies.
     prune: false,
   },

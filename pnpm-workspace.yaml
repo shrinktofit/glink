@@ -27,7 +27,9 @@ autoInstallPeers: false
 
 allowBuilds:
   esbuild: true
+  registry-js: true
 
 patchedDependencies:
+  app-path@4.0.0: patches/app-path@4.0.0.patch
   hono@4.13.23: patches/hono@4.13.23.patch
   monaco-editor@0.57.0: patches/monaco-editor-scroll-anchor.patch

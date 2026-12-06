@@ -2,6 +2,16 @@ import { zhHans } from 'vuetify/locale';
 import type en from './en.ts';
 
 export default {
+  shell: {
+    openOptions: '打开方式…',
+    openInFileManager: '在 {name} 中打开',
+    fileManager: '文件管理器',
+    openInVisualStudioCode: '在 VS Code 中打开',
+    applicationPath: 'VS Code 位置',
+    applicationPathHint: '填写应用路径（Windows 为 .exe，macOS 为 .app），留空则自动查找。'
+      + '此位置保存在运行 Glink 的电脑上。',
+    retry: '重试',
+  },
   imageDiff: {
     comparison: '图片对比',
     split: '并排',

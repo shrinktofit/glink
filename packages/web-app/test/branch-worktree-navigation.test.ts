@@ -123,6 +123,7 @@ describe('Opening a worktree that has a branch checked out', () => {
         ],
       },
       global: {
+        plugins: [createPinia()],
         provide: { [gitRepoServiceKey as symbol]: new GitRepoService(service, 'C:/main') },
       },
     });

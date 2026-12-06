@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./shell": "./lib/shell.js",
     "./health": "./lib/health.js",
     "./git": "./lib/git.js",
     "./git-hosting": "./lib/git-hosting.js",

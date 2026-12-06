@@ -12,12 +12,16 @@ import ReviewCommentDialog from './components/review/review-comment-dialog.vue';
 import { useReviewStore } from './review/review-store.js';
 import { useLocalePreference } from './i18n.ts';
 import QuickNavigation from './components/quick-navigation.vue';
+import ShellOpenDialog from './components/shell-open-dialog.vue';
+import WorktreeOpenButton from './components/worktree-open-button.vue';
+import { useShellStore } from './shell/shell-store.ts';
 
 const { t } = useI18n();
 useLocalePreference();
 const route = useRoute();
 const app = inject(appKey)!;
 const review = useReviewStore();
+const shell = useShellStore();
 </script>
 
 <template>
@@ -39,7 +43,10 @@ const review = useReviewStore();
                 ? t('app.repository')
                 : t('app.workspaces')
           }}</span>
-          <review-launcher />
+          <div class="header-actions">
+            <worktree-open-button v-if="route.name === RouteName.worktree" />
+            <review-launcher />
+          </div>
         </header>
         <div class="app-body">
           <router-view />
@@ -48,6 +55,7 @@ const review = useReviewStore();
       </div>
       <review-comment-dialog v-if="review.activeScope && review.current?.composer" />
       <quick-navigation />
+      <shell-open-dialog v-if="shell.failedDirectories.length" />
       <worktree-delete-dialog
         v-if="app.deleteWorktreePath.value"
         :key="app.deleteWorktreePath.value"
@@ -82,4 +90,5 @@ const review = useReviewStore();
   min-width: 0;
 }
 .app-body > :first-child { flex: 1; min-width: 0; }
+.header-actions { display: flex; align-items: center; gap: .6em; margin-left: auto; }
 </style>

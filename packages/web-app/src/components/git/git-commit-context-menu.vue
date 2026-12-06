@@ -170,6 +170,7 @@ async function copySha() {
               :worktrees="worktrees"
               :disabled="branchActionsDisabled"
               @open-worktree="emit('openWorktree', $event)"
+              @open-editor="emit('close')"
               @delete-branch="emit('deleteBranch', $event)"
               @push-branch="emit('pushBranch', $event)"
               @checkout-branch="emit('checkoutBranch', $event)"
