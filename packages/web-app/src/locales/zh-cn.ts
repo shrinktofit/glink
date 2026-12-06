@@ -403,6 +403,7 @@ export default {
     inherited: '随 {name} 一同删除',
     actions: '工作区操作',
     action: '删除工作树…',
+    selectedAction: '删除工作树（{count}）…',
     title: '删除工作树「{name}」',
     main: '主工作树：将同时删除本地仓库数据。',
     dirty: '存在未提交或未跟踪的修改，将被删除。',

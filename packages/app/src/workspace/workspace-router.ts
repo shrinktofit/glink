@@ -178,7 +178,9 @@ export async function createGlinkRouter(options: {
   });
 
   workspaces.get('/:id/worktree-deletion', async (c) => {
-    return c.json(await deletion.inspectWorkspace(c.req.param('id'), c.req.raw.signal));
+    return c.json(await deletion.inspectWorkspace(
+      c.req.param('id'), c.req.raw.signal, c.req.queries('projectId'),
+    ));
   });
 
   workspaces.post('/:id/worktree-deletion/plan', async (c) => {

@@ -61,11 +61,17 @@ export class WorktreeDeletionService {
   }
 
   async inspectWorkspace(
-    id: string, signal?: AbortSignal,
+    id: string, signal?: AbortSignal, projectIds?: readonly string[],
   ): Promise<WorkspaceWorktreeDeletionInspection> {
     const workspace = await this._store.get(id);
+    if (projectIds && (!projectIds.length || projectIds.some((id) =>
+      !workspace.projects.some((project) => project.id === id)))) {
+      throw new WorktreeRemovalError('删除范围包含不存在的工作区项目，请重新选择。');
+    }
     const documents = await this._readDocuments(signal);
-    const roots = workspace.projects.map((project) => project.worktreePath);
+    const roots = workspace.projects
+      .filter((project) => !projectIds || projectIds.includes(project.id))
+      .map((project) => project.worktreePath);
     const paths = [...new Map([
       ...roots,
       ...documents.flatMap((document) => document.projects.map((project) => project.worktreePath))

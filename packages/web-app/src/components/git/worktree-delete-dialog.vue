@@ -22,7 +22,11 @@ import { useRecentEntriesStore } from '../../ui-state/recent-entries-store.js';
 
 const { t } = useI18n();
 
-const props = defineProps<{ path?: string; workspace?: { id: string; name: string } }>();
+const props = defineProps<{
+  path?: string;
+  workspace?: { id: string; name: string };
+  projectIds?: readonly string[];
+}>();
 const emit = defineEmits<{ close: [] }>();
 const app = inject(appKey)!;
 const recents = useRecentEntriesStore();
@@ -30,6 +34,7 @@ const dialog = useTemplateRef<HTMLDialogElement>('dialog');
 const plan = ref<WorktreeDeletionPlan>();
 const inspection = ref<WorkspaceWorktreeDeletionInspection>();
 const checked = ref<string[]>([]);
+const scopedProjectIds = ref(props.projectIds);
 const removeWorkspace = ref(false);
 const workspaceRemoved = ref(false);
 const result = ref<WorktreeDeletionResult>();
@@ -113,7 +118,7 @@ const displayChecks = computed(() => checks.value.map((check) => {
     detail: warnings.length ? warnings.join('\n') : undefined,
   };
 }));
-const canRemoveWorkspace = computed(() => candidates.value.length > 0
+const canRemoveWorkspace = computed(() => !props.projectIds && candidates.value.length > 0
   && candidates.value.every((candidate) =>
     !candidate.error && !candidate.shared && selected.value.includes(candidate.path)));
 watch(canRemoveWorkspace, (enabled) => {
@@ -215,7 +220,7 @@ async function prepare() {
   try {
     if (props.workspace) {
       const prepared = await app.workspaceService.inspectWorkspaceWorktreeDeletion(
-        props.workspace.id, request.signal,
+        props.workspace.id, request.signal, scopedProjectIds.value,
       );
       if (!request.signal.aborted) {
         inspection.value = prepared;
@@ -282,6 +287,13 @@ async function remove() {
       }
     });
     if (result.value.deleted.length) {
+      if (scopedProjectIds.value) {
+        const deletedIds = new Set(executionPlan.value.references.filter((reference) =>
+          reference.workspaceId === props.workspace!.id && result.value!.deleted.some((path) =>
+            pathKey(reference.worktreePath) === pathKey(path)))
+          .map((reference) => reference.projectId));
+        scopedProjectIds.value = scopedProjectIds.value.filter((id) => !deletedIds.has(id));
+      }
       recents.removeWorktrees(result.value.deleted);
       await leaveDeletedWorktree(result.value.deleted);
       if (canRetryWorkspaceRemoval.value) {
@@ -493,7 +505,10 @@ onMounted(() => {
         <p class="warning">
           {{ t('worktreeDeletion.irreversible') }}
         </p>
-        <label class="remove-workspace-option">
+        <label
+          v-if="!projectIds"
+          class="remove-workspace-option"
+        >
           <input
             v-model="removeWorkspace"
             type="checkbox"

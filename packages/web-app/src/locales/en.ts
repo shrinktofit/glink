@@ -412,6 +412,7 @@ export default {
     inherited: 'Deleted together with {name}',
     actions: 'Workspace actions',
     action: 'Delete worktrees…',
+    selectedAction: 'Delete worktrees ({count})…',
     title: 'Delete worktrees “{name}”',
     main: 'Main worktree: local repository data will also be deleted.',
     dirty: 'Uncommitted or untracked changes will be deleted.',

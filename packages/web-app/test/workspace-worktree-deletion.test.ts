@@ -16,9 +16,12 @@ import {
   type WorktreeDeletionResult,
 } from '@glink/protocol/git';
 import WorktreeDeleteDialog from '../src/components/git/worktree-delete-dialog.vue';
+import WorkspaceOutline from '../src/components/workspace/workspace-outline.vue';
+import { GitRevisionKind } from '@glink/protocol/git';
+import type { WorkspaceDocument } from '@glink/protocol/workspace';
 import { appKey } from '../src/app-context.ts';
 import { RouteName } from '../src/router.ts';
-import type { WorkspaceService } from '../src/workspace/workspace-service.ts';
+import { WorkspaceService } from '../src/workspace/workspace-service.ts';
 
 enableAutoUnmount(afterEach);
 beforeEach(() => localStorage.clear());
@@ -49,6 +52,7 @@ function candidate(name: string): WorkspaceWorktreeDeletionCandidate {
 
 async function openDialog(
   candidates = [candidate('safe')], check?: WorkspaceService['checkWorktreeMerge'],
+  projectIds?: readonly string[],
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -107,7 +111,7 @@ async function openDialog(
   };
   const wrapper = mount(WorktreeDeleteDialog, {
     attachTo: document.body,
-    props: { workspace: { id: 'workspace', name: 'Workspace' } },
+    props: { workspace: { id: 'workspace', name: 'Workspace' }, projectIds },
     global: { plugins: [createPinia(), router],
       components: { VProgressCircular, VProgressLinear },
       provide: { [appKey as symbol]: app } },
@@ -122,6 +126,103 @@ async function openDialog(
 }
 
 describe('Workspace worktree deletion selection and completion', () => {
+  it('does not turn an empty selected scope into deletion checks for the entire workspace', () => {
+    /// @case All scoped projects have already been removed, leaving an explicit empty selection.
+    /// @expect Refuse the request without fetching the full workspace deletion scope.
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    try {
+      const service = new WorkspaceService('C:/temporary/home');
+      expect(() => service.inspectWorkspaceWorktreeDeletion('workspace', undefined, []))
+        .toThrow('请选择');
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it.each(['alpha', 'gamma'])('deletes the selected group or the unselected context target: %s',
+    async (contextId) => {
+      /// @case Alpha and beta are selected; open the menu on alpha or unselected gamma.
+      /// @expect Use the selected group only for alpha, with the shared scoped checks and tree UI.
+      const entries = ['alpha', 'beta', 'gamma'].map(candidate);
+      const workspace: WorkspaceDocument = {
+        version: 3,
+        id: 'workspace',
+        name: 'Workspace',
+        createdAt: '',
+        updatedAt: '',
+        projects: entries.map((entry) => ({
+          id: entry.projectNames[0],
+          name: entry.projectNames[0],
+          worktreePath: entry.path,
+          enabled: true,
+          settled: false,
+          binding: { kind: GitRevisionKind.branch, revision: 'refs/heads/main' },
+        })),
+        connections: [],
+      };
+      const expected = contextId === 'alpha' ? ['alpha', 'beta'] : ['gamma'];
+      const service = {
+        inspectWorkspaceWorktreeDeletion: vi.fn((
+          _id: string, _signal?: AbortSignal, ids?: readonly string[],
+        ) => Promise.resolve({ token: 'scoped',
+          candidates: entries.filter((entry) =>
+            !ids || ids.includes(entry.projectNames[0])) })),
+        checkWorktreeMerge: vi.fn((_token: string, _path: string) => Promise.resolve({
+          status: CommitMergeStatus.confirmed,
+          head: 'a'.repeat(40),
+          total: 0,
+          uncovered: 0,
+          pullRequests: [],
+          baseline: { ref: 'refs/heads/main', commit: 'a'.repeat(40), merged: true },
+        })),
+      };
+      const router = createRouter({ history: createMemoryHistory(),
+        routes: [
+          { path: '/workspace/:name',
+            name: RouteName.workspace,
+            component: { template: '<main />' } },
+          { path: '/worktree/:worktreePath',
+            name: RouteName.worktree,
+            component: { template: '<main />' } },
+        ] });
+      await router.push({ name: RouteName.workspace, params: { name: 'Workspace' } });
+      const wrapper = mount(WorkspaceOutline, {
+        attachTo: document.body,
+        props: {
+          workspace,
+          selected: ['alpha', 'beta'],
+          statuses: [],
+          busy: false,
+          service: service as unknown as WorkspaceService,
+        },
+        global: { plugins: [createPinia(), router],
+          components: { VProgressCircular, VProgressLinear },
+          provide: { [appKey as symbol]: {
+            router,
+            workspaceService: service,
+            deleteWorktreePath: ref<string>(),
+          } } },
+      });
+      const row = wrapper.findAll('.project-row').find((row) => row.text().includes(contextId))!;
+      await row.trigger('contextmenu');
+      const action = wrapper.get('button.danger');
+      expect(action.text()).toBe(contextId === 'alpha'
+        ? 'Delete worktrees (2)…'
+        : 'Delete worktrees…');
+      await action.trigger('click');
+      await flushPromises();
+      expect(service.inspectWorkspaceWorktreeDeletion).toHaveBeenCalledWith(
+        workspace.id, expect.any(AbortSignal), expected,
+      );
+      expect(wrapper.findAll('.workspace-targets .target-name').map((name) => name.text()))
+        .toEqual(expected);
+      expect(wrapper.find('[data-remove-workspace]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-worktree-status]')).toHaveLength(expected.length);
+      expect(service.checkWorktreeMerge).toHaveBeenCalledTimes(expected.length);
+    },
+  );
+
   it('shows a non-blocking note when another branch contains HEAD but the baseline does not',
     async () => {
       /// @case A checkout is retained by topic while its main baseline does not contain HEAD.
@@ -420,6 +521,33 @@ describe('Workspace worktree deletion selection and completion', () => {
       pending.resolve({ deleted: ['C:/temporary/safe'], remaining: [], recordErrors: [] });
       await flushPromises();
     }
+  });
+
+  it('retains the selected scope after a partial deletion', async () => {
+    /// @case One of two scoped projects is deleted and removed from the workspace before retry.
+    /// @expect Request only the surviving project ID and never expose whole-workspace removal.
+    const entries = [candidate('first'), candidate('second')];
+    const { wrapper, service } = await openDialog(entries, undefined, ['first', 'second']);
+    service.deleteWorktree.mockResolvedValueOnce({
+      deleted: [entries[0].path],
+      remaining: [entries[1].path],
+      recordErrors: [],
+      failed: { path: entries[1].path, error: 'File is busy' },
+    });
+    await wrapper.get('button.destructive').trigger('click');
+    await flushPromises();
+    service.inspectWorkspaceWorktreeDeletion.mockResolvedValueOnce({
+      token: 'remaining',
+      candidates: [entries[1]],
+    });
+    await wrapper.get('[data-retry-workspace]').trigger('click');
+    await flushPromises();
+    expect(service.inspectWorkspaceWorktreeDeletion).toHaveBeenLastCalledWith(
+      'workspace', expect.any(AbortSignal), ['second'],
+    );
+    expect(wrapper.find('[data-remove-workspace]').exists()).toBe(false);
+    expect(wrapper.findAll('.workspace-targets .target-name').map((name) => name.text()))
+      .toEqual(['second']);
   });
 
   it('keeps the workspace after a partial failure and checks only remaining worktrees on retry',

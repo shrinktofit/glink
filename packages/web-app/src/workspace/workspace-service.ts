@@ -47,9 +47,18 @@ export class WorkspaceService {
     return WorkspaceService.catalog(signal);
   }
 
-  inspectWorkspaceWorktreeDeletion(id: string, signal?: AbortSignal) {
+  inspectWorkspaceWorktreeDeletion(
+    id: string, signal?: AbortSignal, projectIds?: readonly string[],
+  ) {
+    if (projectIds?.length === 0) {
+      throw new Error('请选择要删除工作树的项目。');
+    }
+    const query = new URLSearchParams();
+    for (const projectId of projectIds ?? []) {
+      query.append('projectId', projectId);
+    }
     return this._request<WorkspaceWorktreeDeletionInspection>(
-      id, '/worktree-deletion', 'GET', undefined, signal,
+      id, `/worktree-deletion${query.size ? `?${query}` : ''}`, 'GET', undefined, signal,
     );
   }
 

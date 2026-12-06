@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
-import { computed, inject, nextTick, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { RouterLink } from 'vue-router';
-import { appKey } from '../../app-context.js';
 import { RouteName } from '../../router.js';
 import {
   WorkspaceConnectionKind,
@@ -16,6 +15,7 @@ import WorkspaceProjectEditor from './workspace-project-editor.vue';
 import WorkspaceProjectDisableDialog from './workspace-project-disable-dialog.vue';
 import WorktreeStateIcon, { WorktreeState } from './worktree-state-icon.vue';
 import WorkspaceActions from './workspace-actions.vue';
+import WorktreeDeleteDialog from '../git/worktree-delete-dialog.vue';
 import {
   ProjectDisableConfirmationError,
 } from '../../workspace/project-disable-confirmation-error.js';
@@ -28,7 +28,6 @@ const props = defineProps<{
   service: WorkspaceService;
   busy: boolean;
 }>();
-const app = inject(appKey)!;
 const expanded = defineModel<boolean>('expanded');
 const emit = defineEmits<{
   changed: [workspace: WorkspaceDocument];
@@ -36,6 +35,7 @@ const emit = defineEmits<{
 }>();
 const editing = ref<WorkspaceProject>();
 const context = ref<{ id?: string; x: number; y: number }>();
+const deleting = ref<readonly string[]>();
 const contextMenu = useTemplateRef<HTMLElement>('context-menu');
 const disabling = ref<{ project: WorkspaceProject; confirmation: ProjectDisableConfirmation }>();
 const disableError = ref('');
@@ -57,6 +57,9 @@ const enabledProjects = computed(() =>
 const selectedProject = computed(() =>
   props.workspace.projects.find((project) => project.id === context.value?.id),
 );
+const deletionProjectIds = computed(() => !context.value?.id
+  ? []
+  : props.selected.includes(context.value.id) ? [...props.selected] : [context.value.id]);
 
 function status(id: string) {
   return props.statuses.find((item) => item.projectId === id);
@@ -379,15 +382,23 @@ defineExpose({ edit, menu });
             class="danger"
             :disabled="busy || working"
             @click="
-              app.deleteWorktreePath.value = selectedProject.worktreePath;
+              deleting = deletionProjectIds;
               context = undefined;
             "
           >
-            {{ t('worktreeDeletion.title') }}
+            {{ deletionProjectIds.length > 1
+              ? t('workspaceDeletion.selectedAction', { count: deletionProjectIds.length })
+              : t('workspaceDeletion.action') }}
           </button>
         </template>
       </div>
     </template>
+    <worktree-delete-dialog
+      v-if="deleting"
+      :workspace="workspace"
+      :project-ids="deleting"
+      @close="deleting = undefined"
+    />
     <workspace-project-disable-dialog
       v-if="disabling"
       :project-name="disabling.project.name"

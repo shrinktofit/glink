@@ -926,6 +926,57 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     await expect(lstat(target)).rejects.toMatchObject({ code: 'ENOENT' });
   }, 20000);
 
+  it('scopes workspace deletion to requested projects and their contained worktrees', async () => {
+    /// @case Select a checkout containing a repository; an unrelated locked checkout depends on it.
+    /// @expect Limit the scope and detach local dependencies while preserving the other checkout.
+    const main = await repository('scoped-main');
+    const target = join(directory, 'scoped-target');
+    const other = join(directory, 'scoped-other');
+    await git(main, 'worktree', 'add', '-b', 'target', target);
+    await git(main, 'worktree', 'add', '-b', 'other', other);
+    const nested = await repository('scoped-target/nested');
+    const workspace = await create([target, other, nested], [{ fromPath: other, toPath: target }]);
+    const project = workspace.projects.find((project) => project.worktreePath
+      === target.replaceAll('\\', '/'))!;
+    const child = workspace.projects.find((project) => project.worktreePath
+      === nested.replaceAll('\\', '/'))!;
+    await git(main, 'worktree', 'lock', other);
+    const route = `workspaces/${workspace.id}/worktree-deletion`;
+    const query = new URLSearchParams({ projectId: project.id });
+    const inspection = await request<WorkspaceWorktreeDeletionInspection>(`${route}?${query}`);
+    expect(inspection.candidates.map((entry) => entry.path).sort()).toEqual([
+      nested.replaceAll('\\', '/'),
+      target.replaceAll('\\', '/'),
+    ].sort());
+    query.append('projectId', child.id);
+    const grouped = await request<WorkspaceWorktreeDeletionInspection>(`${route}?${query}`);
+    expect(grouped.candidates.map((entry) => entry.path)).toEqual(
+      inspection.candidates.map((entry) => entry.path),
+    );
+    await request(`${route}?projectId=unknown`, 'GET', undefined, 409);
+    await request(`${route}/plan`, 'POST', {
+      token: inspection.token,
+      worktreePaths: [other],
+    }, 409);
+    const merge = await request<{ baseline?: { ref?: string; merged: boolean } }>(
+      'worktree-deletion/merge-check', 'POST', { token: inspection.token, path: target },
+    );
+    expect(merge.baseline).toMatchObject({ ref: project.baseline!.ref, merged: true });
+    const plan = await request<WorktreeDeletionPlan>(`${route}/plan`, 'POST', {
+      token: inspection.token,
+      worktreePaths: [target],
+    });
+    expect(plan.worktrees).toHaveLength(2);
+    const result = await executeDeletion(plan.token);
+    expect(result.some((event) => 'result' in event && !event.result.failed)).toBe(true);
+    expect((await lstat(other)).isDirectory()).toBe(true);
+    const remaining = await request<WorkspaceDocument>(`workspaces/${workspace.id}`);
+    expect(remaining.projects.map((project) => project.worktreePath))
+      .toEqual([other.replaceAll('\\', '/')]);
+    expect(remaining.connections).toEqual([]);
+    expect(await git(main, 'worktree', 'list', '--porcelain')).toContain('locked');
+  }, 60000);
+
   it('blocks other workspaces and disconnects current workspace dependencies', async () => {
     /// @case Two linked worktrees depend on one another; another workspace also uses the second.
     /// @expect Block shared checkout deletion; after removing that reference, detach local edges.
