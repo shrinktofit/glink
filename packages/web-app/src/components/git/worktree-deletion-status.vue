@@ -5,6 +5,7 @@ import { VMenu } from 'vuetify/components/VMenu';
 import {
   CommitMergeStatus,
   PreflightState,
+  WorktreeDeletionState,
   type WorktreeDeletionTarget,
   type WorktreeDeletionReference,
 } from '@glink/protocol/git';
@@ -32,8 +33,10 @@ const pullRequest = ref('');
 const input = useTemplateRef<HTMLInputElement>('input');
 const others = computed(() => [...new Set(props.references.filter((reference) =>
   reference.workspaceId !== props.workspaceId).map((reference) => reference.workspaceName))]);
-const repositoryWarning = computed(() => props.repositoryDeleted && !props.target?.submoduleParent);
-const needsMerge = computed(() => !props.error && !others.value.length && !!props.target?.head);
+const repositoryWarning = computed(() => props.repositoryDeleted
+  && props.target?.state === WorktreeDeletionState.checkout && !props.target.submoduleParent);
+const needsMerge = computed(() => !props.error && !others.value.length
+  && props.target?.state === WorktreeDeletionState.checkout && !!props.target.head);
 const { result, loading, query } = useCommitMerge(
   (options, signal, onUpdate) =>
     app.workspaceService.checkWorktreeMerge(props.token, props.path, options, signal, onUpdate),
@@ -47,13 +50,15 @@ const checkStates = computed(() => ({
     : props.target.changes ? PreflightState.warn : PreflightState.ok,
   commit: !props.target
     ? PreflightState.error
-    : !props.target.head || result.value?.baseline?.merged
-      ? PreflightState.ok
-      : loading.value
-        ? PreflightState.inProgress
-        : result.value?.status === CommitMergeStatus.confirmed
-          ? PreflightState.note
-          : PreflightState.warn,
+    : props.target.state === WorktreeDeletionState.residue
+      ? PreflightState.note
+      : !props.target.head || result.value?.baseline?.merged
+        ? PreflightState.ok
+        : loading.value
+          ? PreflightState.inProgress
+          : result.value?.status === CommitMergeStatus.confirmed
+            ? PreflightState.note
+            : PreflightState.warn,
 }));
 const state = computed(() => {
   const states = Object.values(checkStates.value);
@@ -75,6 +80,12 @@ const state = computed(() => {
 const commitSummary = computed(() => {
   if (!props.target) {
     return t('workspaceDeletion.unknown');
+  }
+  if (props.target.state === WorktreeDeletionState.residue) {
+    return t('workspaceDeletion.residue');
+  }
+  if (props.target.state === WorktreeDeletionState.uninitializedSubmodule) {
+    return t('workspaceDeletion.uninitializedSubmodule');
   }
   if (!props.target.head) {
     return t('workspaceDeletion.noCommits');

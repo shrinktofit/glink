@@ -9,6 +9,7 @@ import { VProgressLinear } from 'vuetify/components/VProgressLinear';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   WorktreeDeletionPhase,
+  WorktreeDeletionState,
   CommitMergeStatus,
   type CommitMergeResult,
   type WorkspaceWorktreeDeletionCandidate,
@@ -33,6 +34,7 @@ function candidate(name: string): WorkspaceWorktreeDeletionCandidate {
     projectNames: [name],
     worktrees: [{
       path,
+      state: WorktreeDeletionState.checkout,
       main: false,
       mainWorktreePath: 'C:/temporary/main',
       survivingRefs: ['refs/heads/main'],
@@ -126,6 +128,36 @@ async function openDialog(
 }
 
 describe('Workspace worktree deletion selection and completion', () => {
+  it.each([WorktreeDeletionState.uninitializedSubmodule, WorktreeDeletionState.residue])(
+    'explains %s without querying a missing Git checkout', async (state) => {
+      /// @case A deletion candidate is an inactive submodule or a main-worktree residue.
+      /// @expect Keep it selectable, explain its actual state and never query merge metadata
+      /// from the missing checkout or repeat a warning about an already deleted database.
+      const entry = candidate('remaining');
+      entry.worktrees[0].state = state;
+      if (state === WorktreeDeletionState.residue) {
+        entry.worktrees[0].main = true;
+        entry.worktrees[0].repositoryDataOwner = entry.path;
+      } else {
+        entry.worktrees[0].head = undefined;
+      }
+      const { wrapper, service } = await openDialog([entry]);
+      expect(service.checkWorktreeMerge).not.toHaveBeenCalled();
+      expect(wrapper.get<HTMLInputElement>('.workspace-targets input').element.checked).toBe(true);
+      expect(wrapper.get<HTMLButtonElement>('button.destructive').element.disabled).toBe(false);
+      const status = wrapper.get('[data-worktree-status]');
+      expect(status.classes()).toContain(state === WorktreeDeletionState.residue ? 'note' : 'ok');
+      await status.trigger('click');
+      await vi.waitFor(() => expect(wrapper.find('.worktree-inspection').exists()).toBe(true));
+      expect(wrapper.get('.worktree-inspection').text()).toContain(
+        state === WorktreeDeletionState.residue
+          ? 'empty directory and project records await cleanup'
+          : 'Submodule is not initialized',
+      );
+      expect(wrapper.get('.worktree-inspection').text()).not.toContain('Main worktree');
+    },
+  );
+
   it('does not turn an empty selected scope into deletion checks for the entire workspace', () => {
     /// @case All scoped projects have already been removed, leaving an explicit empty selection.
     /// @expect Refuse the request without fetching the full workspace deletion scope.

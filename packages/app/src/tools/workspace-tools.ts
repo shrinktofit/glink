@@ -5,6 +5,7 @@ import {
   type ToolResults,
 } from '@glink/protocol/tools';
 import type { WorkspaceStore } from '../workspace/workspace-store.ts';
+import type { WorktreeDeletionService } from '../workspace/worktree-deletion-service.ts';
 import { WorkspaceError } from '../workspace/workspace-error.ts';
 
 function parseToolInput<Name extends GlinkToolName>(
@@ -22,10 +23,15 @@ function parseToolInput<Name extends GlinkToolName>(
 
 /** Executes workspace operations inside the backend's existing store and write queue. */
 export async function executeWorkspaceTool(
-  store: WorkspaceStore,
+  context: {
+    store: WorkspaceStore;
+    deletion: WorktreeDeletionService;
+    signal: AbortSignal;
+  },
   name: string,
   input: unknown,
 ): Promise<ToolResults[GlinkToolName]> {
+  const { store, deletion, signal } = context;
   if (!Object.hasOwn(workspaceTools, name)) {
     throw new WorkspaceError('Tool not found.', 404);
   }
@@ -90,6 +96,16 @@ export async function executeWorkspaceTool(
   case GlinkToolName.syncWorkspace: {
     const args = parseToolInput(toolName, input);
     return store.synchronize(args.workspaceId);
+  }
+
+  case GlinkToolName.planWorkspaceWorktreeDeletion: {
+    const args = parseToolInput(toolName, input);
+    return deletion.planWorkspaceDeletion(args.workspaceId, args.projectIds, signal);
+  }
+
+  case GlinkToolName.executeWorkspaceWorktreeDeletion: {
+    const args = parseToolInput(toolName, input);
+    return deletion.deleteWorkspaceWorktrees(args.token);
   }
   }
 }

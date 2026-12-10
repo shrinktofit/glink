@@ -407,6 +407,8 @@ export default {
     modified: '有未提交修改',
     included: '已被 {ref} 包含',
     noCommits: '尚无提交',
+    uninitializedSubmodule: '子模块未初始化，没有已检出的提交',
+    residue: '工作树内容已删除，待清理空目录和项目记录',
     historyDeleted: '本地提交历史将被删除',
     mainLabel: '主工作树',
     databaseDeleted: '将删除本地仓库',

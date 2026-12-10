@@ -140,11 +140,15 @@ export async function createGlinkRouter(options: {
 
   tools.post('/:name', async (c) => {
     const input = await readJson<unknown>(c);
-    return c.json(await executeWorkspaceTool(store, c.req.param('name'), input));
+    return c.json(await tasks.track(executeWorkspaceTool(
+      { store, deletion, signal: c.req.raw.signal }, c.req.param('name'), input,
+    )));
   });
 
   tools.post('/', async (c) => {
-    return c.json(await executeWorkspaceTool(store, '', await readJson<unknown>(c)));
+    return c.json(await tasks.track(executeWorkspaceTool(
+      { store, deletion, signal: c.req.raw.signal }, '', await readJson<unknown>(c),
+    )));
   });
 
   router.route('/tools', tools);

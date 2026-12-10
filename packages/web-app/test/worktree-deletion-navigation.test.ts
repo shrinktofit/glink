@@ -12,6 +12,7 @@ import {
   PreflightState,
   WorktreePreflightCheck,
   WorktreeDeletionPhase,
+  WorktreeDeletionState,
   worktreePreflightChecks,
   type RepositoryOverview,
   type WorktreeDeletionPlan,
@@ -36,6 +37,7 @@ const linkedPath = 'C:/temporary/linked';
 const otherPath = 'C:/temporary/other';
 const linkedTarget = {
   path: linkedPath,
+  state: WorktreeDeletionState.checkout,
   main: false,
   mainWorktreePath: mainPath,
   survivingRefs: ['refs/heads/main'],

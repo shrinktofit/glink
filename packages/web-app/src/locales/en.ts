@@ -416,6 +416,8 @@ export default {
     modified: 'Uncommitted changes',
     included: 'Contained in {ref}',
     noCommits: 'No commits yet',
+    uninitializedSubmodule: 'Submodule is not initialized; no commit is checked out',
+    residue: 'Worktree contents deleted; empty directory and project records await cleanup',
     historyDeleted: 'Local commit history will be deleted',
     mainLabel: 'Main worktree',
     databaseDeleted: 'Local repository will be deleted',

@@ -1,9 +1,17 @@
 import type { PreflightState } from './preflight.js';
+import type { CommitMergeResult } from './commit-merge.ts';
 
 export const worktreeDeletionPath = '/api/worktree-deletion';
 
+export enum WorktreeDeletionState {
+  checkout = 'checkout',
+  uninitializedSubmodule = 'uninitialized-submodule',
+  residue = 'residue',
+}
+
 export interface WorktreeDeletionTarget {
   path: string;
+  state: WorktreeDeletionState;
   main: boolean;
   mainWorktreePath: string;
   branch?: string;
@@ -45,9 +53,32 @@ export interface WorkspaceWorktreeDeletionInspection {
   candidates: WorkspaceWorktreeDeletionCandidate[];
 }
 
+export interface WorktreeDeletionCheckResult {
+  state: PreflightState;
+  detail: string;
+}
+
+export interface WorkspaceWorktreeDeletionReview extends WorkspaceWorktreeDeletionCandidate {
+  merge?: CommitMergeResult;
+  checks: {
+    references: WorktreeDeletionCheckResult;
+    changes: WorktreeDeletionCheckResult;
+    merge: WorktreeDeletionCheckResult;
+    repository?: WorktreeDeletionCheckResult;
+  };
+}
+
+export interface WorkspaceWorktreeDeletionPlan {
+  workspaceId: string;
+  projectIds: string[];
+  /** Present only when the reviewed scope has no blocking errors. Single use. */
+  token?: string;
+  candidates: WorkspaceWorktreeDeletionReview[];
+}
+
 export interface WorktreeDeletionResult {
   deleted: string[];
-  failed?: { path: string; error: string };
+  failed?: { path: string; error: string; partial?: boolean };
   remaining: string[];
   recordErrors: Array<{ workspaceId: string; error: string }>;
   cleanupToken?: string;

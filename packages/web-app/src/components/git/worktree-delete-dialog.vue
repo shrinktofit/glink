@@ -7,6 +7,7 @@ import {
   WorktreePreflightCheck,
   PreflightState,
   WorktreeDeletionPhase,
+  WorktreeDeletionState,
   type WorktreePreflightProgress,
   type WorktreeDeletionPlan,
   type WorktreeDeletionResult,
@@ -112,7 +113,8 @@ const displayChecks = computed(() => checks.value.map((check) => {
     ...check,
     description: t(`worktreeDeletion.checks.${check.id}`),
     state: warnings.length || plan.value.worktrees.some((target) =>
-      target.repositoryDataOwner && !target.submoduleParent)
+      target.state === WorktreeDeletionState.checkout
+      && target.repositoryDataOwner && !target.submoduleParent)
       ? PreflightState.warn
       : PreflightState.ok,
     detail: warnings.length ? warnings.join('\n') : undefined,
@@ -226,9 +228,11 @@ async function prepare() {
         inspection.value = prepared;
         checked.value = candidates.value.filter((candidate) =>
           !candidate.error && !candidate.shared && !!candidate.target
-          && (!candidate.target.main || !!candidate.target.submoduleParent)
+          && (candidate.target.state === WorktreeDeletionState.residue
+            || !candidate.target.main || !!candidate.target.submoduleParent)
           && !candidate.target.changes
-          && (!candidate.target.head || candidate.target.survivingRefs.length > 0))
+          && (candidate.target.state !== WorktreeDeletionState.checkout
+            || !candidate.target.head || candidate.target.survivingRefs.length > 0))
           .map((candidate) => candidate.path);
       }
       return;
@@ -521,7 +525,8 @@ onMounted(() => {
       <template v-else-if="plan">
         <commit-merge-check
           v-for="target in plan.worktrees.filter((target) =>
-            (!target.repositoryDataOwner || target.submoduleParent)
+            target.state === WorktreeDeletionState.checkout
+            && (!target.repositoryDataOwner || target.submoduleParent)
             && target.head && !target.survivingRefs.length)"
           :key="`${plan.token}:${target.path}`"
           :label="plan.worktrees.length > 1
@@ -535,7 +540,8 @@ onMounted(() => {
         </p>
         <p
           v-if="plan.worktrees.some((target) =>
-            target.repositoryDataOwner && !target.submoduleParent)"
+            target.state === WorktreeDeletionState.checkout
+            && target.repositoryDataOwner && !target.submoduleParent)"
           class="warning"
         >
           {{ t('worktreeDeletion.repositoryData') }}

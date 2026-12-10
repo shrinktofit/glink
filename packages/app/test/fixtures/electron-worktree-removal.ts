@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { lstat as electronStat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -48,8 +48,8 @@ await disk.writeFile(join(main, '.gitignore'), 'ignored/\nexternal-link\n.worktr
 await git(main, 'add', '.');
 await git(main, 'commit', '-m', 'Archive fixture');
 
-const target = scenario === 'linked' ? join(directory, 'linked') : main;
-if (scenario === 'linked') {
+const target = scenario === 'linked' || scenario === 'occupied' ? join(directory, 'linked') : main;
+if (target !== main) {
   await git(main, 'worktree', 'add', '-b', 'feature', target);
 }
 const external = join(directory, 'external');
@@ -68,6 +68,7 @@ assert(asarEnabled, 'The test must exercise Electron ASAR virtualization.');
 let deleted = false;
 let keptArchive: boolean | undefined;
 let branchKept: boolean | undefined;
+let recovered: boolean | undefined;
 
 if (scenario === 'clean') {
   await disk.copyFile(archive, join(target, 'ignored/kept.asar'));
@@ -101,6 +102,7 @@ if (scenario === 'clean') {
     return body as T;
   }
 
+  let holder: ReturnType<typeof spawn> | undefined;
   try {
     await request<WorkspaceDocument>('workspaces', { name: 'Fixture', worktreePaths: [target] });
     const plan = await request<WorktreeDeletionPlan>('worktree-deletion/plan', {
@@ -109,20 +111,45 @@ if (scenario === 'clean') {
     if (scenario === 'changed') {
       await disk.writeFile(join(target, 'changed-after-plan.txt'), 'new data');
     }
-    const result = await request<WorktreeDeletionResult>('worktree-deletion/execute', {
+    if (scenario === 'occupied') {
+      holder = spawn(process.execPath, ['-e',
+        'process.stdin.resume(); process.stdout.write(\'ready\');',
+      ], { cwd: target, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      await once(holder.stdout!, 'data');
+    }
+    let result = await request<WorktreeDeletionResult>('worktree-deletion/execute', {
       token: plan.token,
     });
+    if (holder) {
+      assert.equal(result.failed?.partial, true, JSON.stringify(result));
+      assert.deepEqual(await disk.readdir(target), []);
+      assert(!(await git(main, 'worktree', 'list', '--porcelain'))
+        .includes(target.replaceAll('\\', '/')));
+      holder.stdin!.end();
+      await once(holder, 'close');
+      const resumed = await request<WorktreeDeletionPlan>('worktree-deletion/plan', {
+        worktreePath: target,
+      });
+      result = await request<WorktreeDeletionResult>('worktree-deletion/execute', {
+        token: resumed.token,
+      });
+      recovered = true;
+    }
     assert.equal(result.failed, undefined, JSON.stringify(result));
     assert.deepEqual(result.recordErrors, []);
     assert.equal(result.deleted.length, 1);
     await assert.rejects(disk.lstat(target), { code: 'ENOENT' });
     deleted = true;
-    if (scenario === 'linked') {
+    if (target !== main) {
       assert.equal(await git(main, 'rev-parse', 'refs/heads/feature'), plan.worktrees[0].head);
       assert.deepEqual(await disk.readFile(join(main, 'tracked.asar')), originalArchive);
       branchKept = true;
     }
   } finally {
+    if (holder?.exitCode === null && holder.signalCode === null) {
+      holder.stdin!.end();
+      await once(holder, 'close');
+    }
     await new Promise<void>((fulfill, reject) => server.close((error) =>
       error ? reject(error) : fulfill()));
     hosting.close();
@@ -135,6 +162,7 @@ console.log(JSON.stringify({
   deleted,
   keptArchive,
   branchKept,
+  recovered,
   asarEnabled,
   externalIntact: true,
 }));

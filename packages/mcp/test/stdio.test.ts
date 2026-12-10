@@ -6,11 +6,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execPath } from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/client';
+import {
+  Client,
+  isInputRequiredResult,
+  specTypeSchemas,
+  withInputRequired,
+  type ClientCapabilities,
+  type ElicitRequest,
+  type ElicitResult,
+} from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import {
+  PreflightState,
+  WorktreeDeletionState,
+  type WorkspaceWorktreeDeletionPlan,
+} from '@glink/protocol/git';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const prefix = join(tmpdir(), 'glink-stdio-');
+const selection = { workspaceId: 'workspace', projectIds: ['first', 'second'] };
 
 describe('Glink MCP process with an independently started backend', () => {
   let directory: string;
@@ -20,18 +34,23 @@ describe('Glink MCP process with an independently started backend', () => {
   let client: Client;
   let transport: StdioClientTransport;
   let requests: string[];
+  let inputs: unknown[];
+  let review: WorkspaceWorktreeDeletionPlan | undefined;
   let respond: (name: string, response: ServerResponse) => void | Promise<void>;
 
   async function handleRequest(request: IncomingMessage, response: ServerResponse) {
-    // Consume the complete request, as the real backend does before admitting a tool call.
     const chunks: string[] = [];
     for await (const chunk of request) {
       chunks.push(String(chunk));
     }
-    JSON.parse(chunks.join(''));
-
+    inputs.push(JSON.parse(chunks.join('')));
     const name = request.url?.split('/').at(-1) ?? '';
     requests.push(name);
+    if (name === 'plan_workspace_worktree_deletion') {
+      response.writeHead(review ? 200 : 409, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(review ?? { error: '删除检查失败。' }));
+      return;
+    }
     await respond(name, response);
   }
 
@@ -52,7 +71,12 @@ describe('Glink MCP process with an independently started backend', () => {
     });
   }
 
-  async function connect() {
+  async function connect(options: {
+    modern?: boolean;
+    manual?: boolean;
+    elicitation?: ClientCapabilities['elicitation'];
+    onElicitation?: (request: ElicitRequest) => Promise<ElicitResult>;
+  } = {}) {
     transport = new StdioClientTransport({
       command: execPath,
       args: [
@@ -63,17 +87,16 @@ describe('Glink MCP process with an independently started backend', () => {
       cwd: directory,
       stderr: 'pipe',
     });
-
     const errors: string[] = [];
-    transport.stderr?.on('data', (chunk: Buffer) => {
-      errors.push(chunk.toString());
+    transport.stderr?.on('data', (chunk: Buffer) => errors.push(chunk.toString()));
+    client = new Client({ name: 'glink-stdio-test', version: '1.0.0' }, {
+      capabilities: options.elicitation ? { elicitation: options.elicitation } : {},
+      versionNegotiation: options.modern ? { mode: { pin: '2026-07-28' } } : undefined,
+      inputRequired: options.manual ? { autoFulfill: false } : undefined,
     });
-
-    client = new Client({
-      name: 'glink-stdio-test',
-      version: '1.0.0',
-    });
-
+    if (options.onElicitation) {
+      client.setRequestHandler('elicitation/create', options.onElicitation);
+    }
     try {
       await client.connect(transport);
     } catch (error: unknown) {
@@ -84,25 +107,46 @@ describe('Glink MCP process with an independently started backend', () => {
   beforeEach(async () => {
     directory = await mkdtemp(prefix);
     requests = [];
+    inputs = [];
+    review = {
+      ...selection,
+      token: 'workspace-token',
+      candidates: ['first', 'second'].map((name) => ({
+        path: `/temporary/${name}`,
+        projectNames: [name],
+        worktrees: [{
+          path: `/temporary/${name}`,
+          state: WorktreeDeletionState.checkout,
+          main: false,
+          mainWorktreePath: '/temporary/main',
+          head: 'a'.repeat(40),
+          survivingRefs: ['refs/heads/main'],
+          detached: true,
+          changes: false,
+        }],
+        references: [],
+        checks: {
+          references: { state: PreflightState.ok, detail: '无其它工作区引用。' },
+          changes: { state: PreflightState.ok, detail: '无本地修改。' },
+          merge: { state: PreflightState.note, detail: '已被 main 包含；未设置基线引用。' },
+        },
+      })),
+    };
     respond = (_name, response) => {
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ workspaces: [] }));
     };
-
     backend = createServer((request, response) => {
       handleRequest(request, response).catch((error: unknown) => {
         response.destroy(error instanceof Error ? error : new Error(String(error)));
       });
     });
-
     backend.listen(0, '127.0.0.1');
     await once(backend, 'listening');
-
     const address = backend.address();
     if (!address || typeof address === 'string') {
       throw new Error('Expected TCP address');
     }
-
     port = address.port;
     backendUrl = `http://127.0.0.1:${port}`;
     await stopBackend();
@@ -110,15 +154,12 @@ describe('Glink MCP process with an independently started backend', () => {
 
   afterEach(async () => {
     await client?.close();
-
     if (backend.listening) {
       await stopBackend();
     }
-
     if (!directory.startsWith(prefix)) {
       throw new Error('Unexpected fixture directory');
     }
-
     await rm(directory, {
       recursive: true,
       force: true,
@@ -127,158 +168,332 @@ describe('Glink MCP process with an independently started backend', () => {
     });
   });
 
-  it('lists tools offline and recovers on the same connection after backend startup and restart',
-    async () => {
-      /// @case MCP starts first; the backend starts later and then restarts once more.
-      /// @expect Tools remain registered and the original MCP process serves subsequent calls.
-      await connect();
-      const processId = transport.pid;
-      const tools = (await client.listTools()).tools;
+  it('lists tools offline and recovers after backend startup and restart', async () => {
+    /// @case MCP starts first; the backend starts later and restarts once more.
+    /// @expect Keep the catalog available, with one public deletion action and no public tokens.
+    await connect();
+    const processId = transport.pid;
+    const tools = (await client.listTools()).tools;
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'add_project',
+      'create_workspace',
+      'delete_workspace_worktrees',
+      'get_workspace',
+      'list_workspaces',
+      'remove_project',
+      'remove_workspace',
+      'sync_workspace',
+      'update_project',
+    ]);
+    expect(tools.filter((tool) => tool.annotations?.readOnlyHint)
+      .map((tool) => tool.name).sort()).toEqual(['get_workspace', 'list_workspaces']);
+    expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).isError).toBe(true);
+    await startBackend();
+    expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).structuredContent)
+      .toEqual({ workspaces: [] });
+    await stopBackend();
+    expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).isError).toBe(true);
+    await startBackend();
+    expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).structuredContent)
+      .toEqual({ workspaces: [] });
+    expect(transport.pid).toBe(processId);
+    expect(requests).toEqual(['list_workspaces', 'list_workspaces']);
+  });
 
-      expect(tools.map((tool) => tool.name).sort()).toEqual([
-        'add_project',
-        'create_workspace',
-        'get_workspace',
-        'list_workspaces',
-        'remove_project',
-        'remove_workspace',
-        'sync_workspace',
-        'update_project',
-      ]);
-
-      const readOnlyNames = tools
-        .filter((tool) => tool.annotations?.readOnlyHint)
-        .map((tool) => tool.name)
-        .sort();
-
-      expect(readOnlyNames).toEqual(['get_workspace', 'list_workspaces']);
-
-      const offline = await client.callTool({ name: 'list_workspaces', arguments: {} });
-      expect(offline.isError).toBe(true);
-      expect(offline.content).toEqual([
-        expect.objectContaining({ text: expect.stringContaining('Glink') }),
-      ]);
-
-      await startBackend();
-
-      const online = await client.callTool({ name: 'list_workspaces', arguments: {} });
-      expect(online.isError).not.toBe(true);
-      expect(online.structuredContent).toEqual({ workspaces: [] });
-
-      await stopBackend();
-      const stopped = await client.callTool({ name: 'list_workspaces', arguments: {} });
-      expect(stopped.isError).toBe(true);
-
-      await startBackend();
-
-      const restarted = await client.callTool({ name: 'list_workspaces', arguments: {} });
-      expect(restarted.structuredContent).toEqual({ workspaces: [] });
-      expect(transport.pid).toBe(processId);
-      expect(requests).toEqual(['list_workspaces', 'list_workspaces']);
+  it('deletes an explicit scope and returns partial results without replay', async () => {
+    /// @case A caller supplies workspace/project IDs; the reviewed scope has notes but no warnings.
+    /// @expect Reject missing scope, empty selection and public token/confirm flags before HTTP;
+    /// otherwise preflight and execute once internally, without asking for note-level findings.
+    const result = {
+      deleted: ['/temporary/first'],
+      remaining: ['/temporary/second'],
+      failed: { path: '/temporary/second', error: 'File is busy' },
+      recordErrors: [{ workspaceId: 'workspace', error: 'Workspace file is busy' }],
+    };
+    respond = (_name, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(result));
+    };
+    await connect();
+    const tool = (await client.listTools()).tools
+      .find((tool) => tool.name === 'delete_workspace_worktrees')!;
+    expect(tool.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: true,
     });
-
-  it('keeps backend failures distinct from connection failures and forwards a write only once',
-    async () => {
-      /// @case A backend rejects a mutation; another request has invalid tool arguments.
-      /// @expect Return the domain message, do not retry writes, and reject invalid input locally.
-      respond = (name, response) => {
-        if (name === 'remove_workspace') {
-          response.writeHead(409, { 'Content-Type': 'application/json' });
-          response.end(JSON.stringify({ error: 'Workspace changed' }));
-          return;
-        }
-
-        response.writeHead(200, { 'Content-Type': 'application/json' });
-        response.end(JSON.stringify({ workspaces: [] }));
-      };
-
-      await startBackend();
-      await connect();
-      expect(requests).toEqual([]);
-
-      const failed = await client.callTool({
-        name: 'remove_workspace',
-        arguments: { workspaceId: 'workspace' },
-      });
-
-      expect(failed.isError).toBe(true);
-      expect(failed.content).toEqual([
-        {
-          type: 'text',
-          text: 'Workspace changed',
-        },
-      ]);
-
-      const invalid = await client.callTool({
-        name: 'update_project',
-        arguments: {
-          workspaceId: 'workspace',
-          projectId: 'project',
-          changes: {},
-        },
-      });
-
+    await startBackend();
+    for (const args of [
+      { workspaceId: 'workspace' },
+      { workspaceId: 'workspace', projectIds: [] },
+      { token: 'model-supplied-token' },
+      { ...selection, confirm: true },
+    ]) {
+      const invalid = await client.callTool({ name: 'delete_workspace_worktrees',
+        arguments: args });
       expect(invalid.isError).toBe(true);
-      expect(requests).toEqual(['remove_workspace']);
+    }
+    expect(requests).toEqual([]);
+    const executed = await client.callTool({ name: 'delete_workspace_worktrees',
+      arguments: selection });
+    expect(executed.isError).not.toBe(true);
+    expect(executed.structuredContent).toEqual(result);
+    expect(JSON.stringify(executed)).not.toContain('workspace-token');
+    expect(requests).toEqual([
+      'plan_workspace_worktree_deletion',
+      'execute_workspace_worktree_deletion',
+    ]);
+    expect(inputs).toEqual([selection, { token: 'workspace-token' }]);
+  });
 
-      const read = await client.callTool({ name: 'list_workspaces', arguments: {} });
-      expect(read.structuredContent).toEqual({ workspaces: [] });
+  it.each([false, true])('waits for warning elicitation: modern %s', async (modern) => {
+    /// @case A single deletion call finds a dirty worktree and a clean dependent scope.
+    /// @expect Both MCP eras show the full scope and warning; no mutation precedes checked
+    /// acceptance, and the same internal plan is reused across confirmation rounds.
+    review!.candidates[0].checks.changes = { state: PreflightState.warn, detail: '有未提交修改。' };
+    const answer = Promise.withResolvers<ElicitResult>();
+    const messages: string[] = [];
+    respond = (_name, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({
+        deleted: ['/temporary/first'],
+        remaining: [],
+        recordErrors: [],
+      }));
+    };
+    await startBackend();
+    await connect({
+      modern,
+      elicitation: modern ? { form: {} } : {},
+      onElicitation: (request) => {
+        messages.push(request.params.message);
+        expect(JSON.stringify(request.params)).not.toContain('workspace-token');
+        return answer.promise;
+      },
     });
+    const pending = client.callTool({ name: 'delete_workspace_worktrees', arguments: selection });
+    try {
+      await expect.poll(() => messages.length).toBe(1);
+      expect(messages[0]).toContain('/temporary/first');
+      expect(messages[0]).toContain('/temporary/second');
+      expect(messages[0]).toContain('有未提交修改');
+      expect(requests).toEqual(['plan_workspace_worktree_deletion']);
+      answer.resolve({ action: 'accept', content: { confirm: true } });
+      const result = await pending;
+      expect(result.isError).not.toBe(true);
+      expect(requests).toEqual([
+        'plan_workspace_worktree_deletion',
+        'execute_workspace_worktree_deletion',
+      ]);
+      expect(inputs.at(-1)).toEqual({ token: 'workspace-token' });
+    } finally {
+      answer.resolve({ action: 'cancel' });
+      await pending;
+    }
+  }, 10000);
 
-  it('cancels one request while keeping the MCP process usable and never replays admitted writes',
-    async () => {
+  it.each([
+    { action: 'decline' as const },
+    { action: 'cancel' as const },
+    { action: 'accept' as const, content: { confirm: false } },
+  ])('does not execute after elicitation returns $action $content', async (answer) => {
+    /// @case The user declines, dismisses or submits an unchecked confirmation form.
+    /// @expect Stop after one question without sending a deletion request or re-running preflight.
+    review!.candidates[0].checks.changes = { state: PreflightState.warn, detail: '有未提交修改。' };
+    let questions = 0;
+    await startBackend();
+    await connect({
+      modern: true,
+      elicitation: { form: {} },
+      onElicitation: () => {
+        questions++;
+        return Promise.resolve(answer);
+      },
+    });
+    const result = await client.callTool({ name: 'delete_workspace_worktrees',
+      arguments: selection });
+    expect(result.isError).toBe(true);
+    expect(questions).toBe(1);
+    expect(requests).toEqual(['plan_workspace_worktree_deletion']);
+  });
+
+  it.each([false, true])('binds confirmation to its scope and consumes it once: change %s',
+    async (change) => {
+      /// @case A modern client manually resumes confirmation with changed project IDs,
+      /// or resumes the original scope twice after accepting it.
+      /// @expect Refuse changed scope and replay; never preflight again or execute more than once.
+      review!.candidates[0].checks.changes = { state: PreflightState.warn, detail: '有未提交修改。' };
+      await startBackend();
+      await connect({ modern: true, manual: true, elicitation: { form: {} } });
+      const schema = withInputRequired(specTypeSchemas.CallToolResult);
+      const first = await client.request({ method: 'tools/call',
+        params: {
+          name: 'delete_workspace_worktrees',
+          arguments: selection,
+        } }, schema, { allowInputRequired: true });
+      if (!isInputRequiredResult(first)) {
+        throw new Error('Expected an interactive confirmation request.');
+      }
+      const key = Object.keys(first.inputRequests!)[0];
+      const retry = {
+        method: 'tools/call' as const,
+        params: {
+          name: 'delete_workspace_worktrees',
+          arguments: change ? { ...selection, projectIds: ['other'] } : selection,
+          requestState: first.requestState,
+          inputResponses: { [key]: { action: 'accept', content: { confirm: true } } },
+        },
+      };
+      const resumed = await client.request(retry, schema, { allowInputRequired: true });
+      expect('isError' in resumed ? resumed.isError : false).toBe(change);
+      expect(requests).toEqual(change
+        ? ['plan_workspace_worktree_deletion']
+        : [
+          'plan_workspace_worktree_deletion',
+          'execute_workspace_worktree_deletion',
+        ]);
+      await expect(client.request(retry, schema, { allowInputRequired: true })).rejects.toThrow();
+      expect(requests.filter((name) => name === 'execute_workspace_worktree_deletion'))
+        .toHaveLength(change ? 0 : 1);
+    },
+  );
+
+  it.each([undefined, { url: {} }])('refuses warnings without form elicitation: %j',
+    async (elicitation) => {
+      /// @case A caller cannot present confirmation forms and the selected scope has warnings.
+      /// @expect Ask the user to handle deletion themselves and never mutate anything.
+      review!.candidates[0].checks.changes = { state: PreflightState.warn, detail: '有未提交修改。' };
+      await startBackend();
+      await connect({ elicitation });
+      const result = await client.callTool({ name: 'delete_workspace_worktrees',
+        arguments: selection });
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('用户自行处理') }),
+      ]);
+      expect(requests).toEqual(['plan_workspace_worktree_deletion']);
+    },
+  );
+
+  it('returns blocking checks without asking for confirmation or deleting', async () => {
+    /// @case Backend preflight returns an error-level check and no executable token.
+    /// @expect Preserve the full diagnosis for the caller; user confirmation cannot override it.
+    delete review!.token;
+    review!.candidates[0].checks.references = { state: PreflightState.error, detail: '其它工作区引用。' };
+    let questions = 0;
+    await startBackend();
+    await connect({
+      elicitation: { form: {} },
+      onElicitation: () => {
+        questions++;
+        return Promise.resolve({ action: 'accept', content: { confirm: true } });
+      },
+    });
+    const result = await client.callTool({ name: 'delete_workspace_worktrees',
+      arguments: selection });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toEqual(review);
+    expect(questions).toBe(0);
+    expect(requests).toEqual(['plan_workspace_worktree_deletion']);
+  });
+
+  it.each(['connection lost', 'response lost'])(
+    'reports unknown deletion on %s and never retries the mutation', async (failure) => {
+      /// @case The backend admits deletion, then disconnects before or during its response.
+      /// @expect Explain the unknown outcome and require state inspection without replaying.
+      respond = (_name, response) => {
+        if (failure === 'response lost') {
+          response.writeHead(200, { 'Content-Type': 'application/json' });
+          response.end('{"deleted":[');
+        } else {
+          response.destroy();
+        }
+      };
+      await startBackend();
+      await connect();
+      const result = await client.callTool({ name: 'delete_workspace_worktrees',
+        arguments: selection });
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('删除结果未知') }),
+      ]);
+      expect(result.content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('请勿自动重试') }),
+      ]);
+      expect(requests).toEqual([
+        'plan_workspace_worktree_deletion',
+        'execute_workspace_worktree_deletion',
+      ]);
+    },
+  );
+
+  it('keeps domain failures distinct and rejects invalid input without replay', async () => {
+    /// @case A backend rejects a mutation; another request has invalid tool arguments.
+    /// @expect Return the domain message, never retry writes and reject invalid input locally.
+    respond = (name, response) => {
+      if (name === 'remove_workspace') {
+        response.writeHead(409, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ error: 'Workspace changed' }));
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ workspaces: [] }));
+    };
+    await startBackend();
+    await connect();
+    const failed = await client.callTool({ name: 'remove_workspace',
+      arguments: { workspaceId: 'workspace' } });
+    expect(failed.isError).toBe(true);
+    expect(failed.content).toEqual([{ type: 'text', text: 'Workspace changed' }]);
+    const invalid = await client.callTool({ name: 'update_project',
+      arguments: { workspaceId: 'workspace', projectId: 'project', changes: {} } });
+    expect(invalid.isError).toBe(true);
+    expect(requests).toEqual(['remove_workspace']);
+    expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).structuredContent)
+      .toEqual({ workspaces: [] });
+  });
+
+  it.each(['create_workspace', 'delete_workspace_worktrees'])(
+    'cancels %s while admitted writes settle once', async (writeTool) => {
       /// @case A write reaches the backend, then its caller cancels before the response arrives.
-      /// @expect The caller exits; the admitted write finishes once and other tools still work.
-      let entered!: () => void;
-      let release!: () => void;
+      /// @expect The caller exits, the admitted write finishes once and other tools still work.
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
       let writes = 0;
-
-      const started = new Promise<void>((fulfill) => {
-        entered = fulfill;
-      });
-      const gate = new Promise<void>((fulfill) => {
-        release = fulfill;
-      });
-
+      const backendWrite = writeTool === 'delete_workspace_worktrees'
+        ? 'execute_workspace_worktree_deletion'
+        : writeTool;
       respond = async (name, response) => {
-        if (name === 'create_workspace') {
-          entered();
-          await gate;
+        if (name === backendWrite) {
+          entered.resolve();
+          await release.promise;
           writes++;
         }
-
         if (!response.destroyed) {
           response.writeHead(200, { 'Content-Type': 'application/json' });
           response.end(JSON.stringify({ workspaces: [] }));
         }
       };
-
       await startBackend();
       await connect();
-
       const cancellation = new AbortController();
-      const pending = client.callTool({
-        name: 'create_workspace',
-        arguments: {
-          name: 'Pending',
-          worktreePaths: [],
-        },
-      }, {
-        signal: cancellation.signal,
-      });
-
+      const pending = client.callTool({ name: writeTool,
+        arguments: writeTool === 'create_workspace'
+          ? { name: 'Pending', worktreePaths: [] }
+          : selection }, { signal: cancellation.signal });
       try {
-        await started;
+        await entered.promise;
         cancellation.abort();
         await expect(pending).rejects.toThrow();
-
         const read = await client.callTool({ name: 'list_workspaces', arguments: {} });
         expect(read.structuredContent).toEqual({ workspaces: [] });
       } finally {
-        release();
+        release.resolve();
       }
-
       await expect.poll(() => writes).toBe(1);
-      expect(requests).toEqual(['create_workspace', 'list_workspaces']);
-    });
+      expect(requests).toEqual(writeTool === 'delete_workspace_worktrees'
+        ? ['plan_workspace_worktree_deletion', backendWrite, 'list_workspaces']
+        : [writeTool, 'list_workspaces']);
+    },
+  );
 });

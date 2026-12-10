@@ -49,6 +49,7 @@ describe('Worktree disk operations under Electron with real ASAR archives', () =
       keptArchive?: boolean;
       asarEnabled: boolean;
       externalIntact: boolean;
+      recovered?: boolean;
     };
   }
 
@@ -81,5 +82,17 @@ describe('Worktree disk operations under Electron with real ASAR archives', () =
     const result = await run('changed');
     expect(result.deleted).toBe(true);
     expect(result.externalIntact).toBe(true);
+  }, 60000);
+
+  it.skipIf(process.platform !== 'win32')('recovers an occupied directory', async () => {
+    /// @case Real Electron deletes a linked checkout with ASAR files while a child holds its cwd.
+    /// @expect Report partial removal, then replan and finish after release without touching
+    /// external junction contents or the shared repository and its branch.
+    const result = await run('occupied');
+    expect(result.recovered).toBe(true);
+    expect(result.deleted).toBe(true);
+    expect(result.branchKept).toBe(true);
+    expect(result.externalIntact).toBe(true);
+    expect(result.asarEnabled).toBe(true);
   }, 60000);
 });

@@ -2,10 +2,15 @@ import {
   WorktreePreflightCheck,
   PreflightState,
   WorktreeDeletionPhase,
+  WorktreeDeletionState,
+  CommitMergeStatus,
   type CommitMergeResult,
   type WorktreeDeletionProgress,
   type WorktreePreflightProgress,
   type WorkspaceWorktreeDeletionInspection,
+  type WorkspaceWorktreeDeletionPlan,
+  type WorkspaceWorktreeDeletionReview,
+  type WorktreeDeletionCheckResult,
 } from '@glink/protocol/git';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
@@ -16,11 +21,14 @@ import {
   deleteWorktree,
   inspectRemoval,
   pathIdentity,
+  diskIdentity,
+  sameDiskIdentity,
   WorktreeRemovalError,
   type RemovalTarget,
 } from '../git/worktree-removal.ts';
 import { withGitIndices } from '../git/index-queue.ts';
 import { WorkspaceStore } from './workspace-store.ts';
+import { WorktreeDeletionJournal } from './worktree-deletion-journal.ts';
 import { CommitMergeService, type CommitMergeEvidence } from '../git/commit-merge-service.ts';
 
 interface PreparedDeletion {
@@ -35,6 +43,7 @@ export class WorktreeDeletionService {
   constructor(store: WorkspaceStore, merges: CommitMergeService) {
     this._store = store;
     this._merges = merges;
+    this._journal = new WorktreeDeletionJournal(store.home);
   }
 
   async plan(
@@ -161,6 +170,114 @@ export class WorktreeDeletionService {
     return this._remember(prepared);
   }
 
+  async planWorkspaceDeletion(
+    id: string, projectIds: readonly string[], signal: AbortSignal,
+  ): Promise<WorkspaceWorktreeDeletionPlan> {
+    const inspection = await this.inspectWorkspace(id, signal, projectIds);
+    try {
+      const selectedIds = [...new Set(projectIds)];
+      const paths = inspection.candidates.filter((candidate) =>
+        candidate.references.some((reference) => reference.workspaceId === id
+          && selectedIds.includes(reference.projectId)))
+        .map((candidate) => candidate.path);
+      const candidates = await Promise.all(inspection.candidates.map(async (candidate) => {
+        const target = candidate.worktrees[0];
+        const others = [...new Set(candidate.references.filter((reference) =>
+          reference.workspaceId !== id).map((reference) => reference.workspaceName))];
+        const merge = target?.state === WorktreeDeletionState.checkout
+          && target.head && !candidate.error && !others.length
+          ? await this.checkMerge(inspection.token, candidate.path, {}, signal)
+          : undefined;
+        let mergeCheck: WorktreeDeletionCheckResult;
+        if (!target) {
+          mergeCheck = { state: PreflightState.error, detail: candidate.error! };
+        } else if (target.state === WorktreeDeletionState.residue) {
+          mergeCheck = { state: PreflightState.note, detail: '工作树内容已删除，待清理空目录和项目记录。' };
+        } else if (target.state === WorktreeDeletionState.uninitializedSubmodule) {
+          mergeCheck = { state: PreflightState.ok, detail: '子模块未初始化，没有已检出的提交。' };
+        } else if (!target.head) {
+          mergeCheck = { state: PreflightState.ok, detail: '尚无提交。' };
+        } else if (!merge) {
+          mergeCheck = { state: PreflightState.pending, detail: '存在阻塞项，未查询合并记录。' };
+        } else if (merge.baseline?.merged) {
+          mergeCheck = {
+            state: PreflightState.ok,
+            detail: `已合并到基线 ${merge.baseline.ref}`,
+          };
+        } else {
+          const refs = merge.containingRefs?.length
+            ? merge.containingRefs
+            : merge.pullRequests.flatMap((pull) => pull.retainingRefs);
+          const baseline = merge.baseline?.ref;
+          const baselineDetail = baseline
+            ? merge.baseline?.commit
+              ? `尚未确认合并到基线 ${baseline}`
+              : `基线引用 ${baseline} 不存在。`
+            : '未设置基线引用。';
+          mergeCheck = {
+            state: merge.status === CommitMergeStatus.confirmed
+              ? PreflightState.note
+              : PreflightState.warn,
+            detail: (merge.status === CommitMergeStatus.confirmed
+              ? `提交已被 ${refs.join(', ')} 包含；`
+              : `仍有 ${merge.uncovered} 个提交未确认被保留或合入；`)
+            + baselineDetail
+            + (merge.detail ? ` ${merge.detail}` : ''),
+          };
+        }
+        const review: WorkspaceWorktreeDeletionReview = {
+          ...candidate,
+          merge,
+          checks: {
+            references: {
+              state: others.length ? PreflightState.error : PreflightState.ok,
+              detail: others.length ? `其它工作区仍引用：${others.join(', ')}` : '无其它工作区引用。',
+            },
+            changes: {
+              state: !target
+                ? PreflightState.error
+                : target.changes ? PreflightState.warn : PreflightState.ok,
+              detail: !target
+                ? candidate.error!
+                : target.changes ? '存在未提交或未跟踪的修改。' : '无本地修改。',
+            },
+            merge: mergeCheck,
+          },
+        };
+        if (target?.state === WorktreeDeletionState.checkout
+          && target.repositoryDataOwner && !target.submoduleParent
+          && inspection.candidates.some((entry) =>
+            pathIdentity(entry.path) === pathIdentity(target.repositoryDataOwner!))) {
+          review.checks.repository = {
+            state: PreflightState.warn,
+            detail: '将同时删除本地仓库及其提交历史、分支、标签和贮藏。',
+          };
+        }
+        return review;
+      }));
+      signal.throwIfAborted();
+      const result: WorkspaceWorktreeDeletionPlan = {
+        workspaceId: id,
+        projectIds: selectedIds,
+        candidates,
+      };
+      if (!candidates.some((candidate) => Object.values(candidate.checks)
+        .some((check) => check.state === PreflightState.error))) {
+        result.token = this.planWorkspace(id, inspection.token, paths).token;
+      }
+      return result;
+    } finally {
+      this._workspacePlans.delete(inspection.token);
+    }
+  }
+
+  deleteWorkspaceWorktrees(token: string) {
+    if (!this._plans.get(token)?.workspaceId) {
+      throw new WorktreeRemovalError('工作区工作树删除计划已失效，请重新预检。');
+    }
+    return this.safeDeleteWorktree(token);
+  }
+
   async checkMerge(
     token: string, path: string, options: { pullRequest?: string; refresh?: boolean },
     signal: AbortSignal,
@@ -171,7 +288,7 @@ export class WorktreeDeletionService {
     const targets = plan?.targets ?? inspection?.entries.flatMap((entry) => entry.targets);
     const target = targets?.find((target) => pathIdentity(target.path) === pathIdentity(path));
     const evidence = plan?.mergeEvidence ?? inspection?.mergeEvidence;
-    if (!target?.head || !evidence) {
+    if (target?.state !== WorktreeDeletionState.checkout || !target.head || !evidence) {
       throw new WorktreeRemovalError('删除检查已失效，或工作树不能查询合并记录。');
     }
     const key = pathIdentity(target.path);
@@ -228,7 +345,10 @@ export class WorktreeDeletionService {
         const sameScope = current.targets.length === prepared.targets.length
           && current.targets.every((target, index) => {
             const previous = prepared.targets[index];
-            return target.main === previous.main
+            return target.state === previous.state && target.main === previous.main
+              && sameDiskIdentity(target.directory, previous.directory)
+              && sameDiskIdentity(target.gitDirectory, previous.gitDirectory)
+              && target.submoduleCommit === previous.submoduleCommit
               && ([
                 'path',
                 'gitDir',
@@ -274,6 +394,7 @@ export class WorktreeDeletionService {
         };
         for (const target of current.targets) {
           try {
+            await this._journal.begin(target);
             await deleteWorktree(target, (phase) => report(phase, target.path));
             result.deleted.push(target.path);
             result.remaining.shift();
@@ -281,6 +402,14 @@ export class WorktreeDeletionService {
             report(WorktreeDeletionPhase.deleted, target.path);
           } catch (error: unknown) {
             result.failed = { path: target.path, error: String(error) };
+            try {
+              if (await this._journal.residue(target.path)) {
+                result.failed.partial = true;
+                result.failed.error += '\n工作树内容已删除，清理残留前请解除目录占用并重新预检。';
+              }
+            } catch (inspectionError: unknown) {
+              result.failed.error += `\n删除后的状态检查：${String(inspectionError)}`;
+            }
             report(WorktreeDeletionPhase.failed, target.path, result.failed.error);
             break;
           }
@@ -313,6 +442,7 @@ export class WorktreeDeletionService {
 
   private readonly _store: WorkspaceStore;
   private readonly _merges: CommitMergeService;
+  private readonly _journal: WorktreeDeletionJournal;
   private readonly _plans = new Map<string, PreparedDeletion>();
   private readonly _recordCleanup = new Map<string, string[]>();
   private readonly _workspacePlans = new Map<string, {
@@ -366,6 +496,7 @@ export class WorktreeDeletionService {
   private _publicWorktrees(targets: readonly RemovalTarget[]) {
     return targets.map(({
       path,
+      state,
       main,
       mainWorktreePath,
       branch,
@@ -377,6 +508,7 @@ export class WorktreeDeletionService {
       submoduleParent,
     }) => ({
       path,
+      state,
       main,
       mainWorktreePath,
       branch,
@@ -425,10 +557,14 @@ export class WorktreeDeletionService {
         continue;
       }
       try {
-        const targets = await inspectRemoval(path, signal);
+        const residue = await this._journal.residue(path);
+        const targets = residue ? [residue] : await inspectRemoval(path, signal);
         this._checkHome(targets);
         for (const target of targets) {
-          entries.set(pathIdentity(target.path), { path: target.path, target });
+          const current = pathIdentity(target.path) === key
+            ? target
+            : await this._journal.residue(target.path) ?? target;
+          entries.set(pathIdentity(current.path), { path: current.path, target: current });
         }
       } catch (error: unknown) {
         signal?.throwIfAborted();
@@ -473,11 +609,13 @@ export class WorktreeDeletionService {
     report?.({ id: WorktreePreflightCheck.references, state: PreflightState.ok });
     report?.({ id: WorktreePreflightCheck.review, state: PreflightState.inProgress });
     const warnings = targets.flatMap((target) => [
-      ...(target.repositoryDataOwner && !target.submoduleParent
+      ...(target.state === WorktreeDeletionState.checkout
+        && target.repositoryDataOwner && !target.submoduleParent
         ? [`${target.path}：将删除本地仓库数据。`]
         : []),
       ...(target.changes ? [`${target.path}：存在未提交或未跟踪的修改。`] : []),
-      ...((!target.repositoryDataOwner || target.submoduleParent)
+      ...(target.state === WorktreeDeletionState.checkout
+        && (!target.repositoryDataOwner || target.submoduleParent)
         && target.head && !target.survivingRefs.length
         ? [`${target.path}：当前提交没有删除后仍保留的引用，可能丢失。`]
         : []),
@@ -504,6 +642,18 @@ export class WorktreeDeletionService {
     if (!paths.length) {
       return errors;
     }
+    for (const path of paths) {
+      try {
+        if (await diskIdentity(path)) {
+          throw new WorktreeRemovalError(`删除后目录重新出现，请重新检查再清理项目记录：${path}`);
+        }
+      } catch (error: unknown) {
+        errors.push({ workspaceId: 'worktree-deletions', error: String(error) });
+      }
+    }
+    if (errors.length) {
+      return errors;
+    }
     let catalog;
     try {
       catalog = await this._store.catalog();
@@ -515,6 +665,15 @@ export class WorktreeDeletionService {
         await this._store.forgetDeletedWorktrees(await this._store.get(workspace.id), paths);
       } catch (error: unknown) {
         errors.push({ workspaceId: workspace.id, error: String(error) });
+      }
+    }
+    if (!errors.length) {
+      for (const path of paths) {
+        try {
+          await this._journal.finish(path);
+        } catch (error: unknown) {
+          errors.push({ workspaceId: 'worktree-deletions', error: String(error) });
+        }
       }
     }
     return errors;

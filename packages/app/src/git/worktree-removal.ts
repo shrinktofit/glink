@@ -3,7 +3,11 @@
 import originalFs from 'original-fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
-import { WorktreeDeletionPhase, type WorktreeDeletionTarget } from '@glink/protocol/git';
+import {
+  WorktreeDeletionPhase,
+  WorktreeDeletionState,
+  type WorktreeDeletionTarget,
+} from '@glink/protocol/git';
 import { runGit } from './run-git.ts';
 import { readSubmodulePaths } from './read-changes.ts';
 import { gitIndexPath } from './index-queue.ts';
@@ -35,6 +39,35 @@ export interface RemovalTarget extends WorktreeDeletionTarget {
   gitDir: string;
   commonDir: string;
   indexPath: string;
+  directory?: DiskIdentity;
+  gitDirectory: DiskIdentity;
+  submoduleCommit?: string;
+}
+
+export interface DiskIdentity {
+  device: string;
+  file: string;
+  created: string;
+}
+
+export async function diskIdentity(path: string): Promise<DiskIdentity | undefined> {
+  try {
+    const info = await originalFs.promises.lstat(path, { bigint: true });
+    if (!info.isDirectory() || info.isSymbolicLink()
+      || pathIdentity(await realpath(path)) !== pathIdentity(path)) {
+      throw new WorktreeRemovalError(`目录已变成文件或链接：${path}`);
+    }
+    return { device: String(info.dev), file: String(info.ino), created: String(info.birthtimeNs) };
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+export function sameDiskIdentity(a?: DiskIdentity, b?: DiskIdentity) {
+  return a?.device === b?.device && a?.file === b?.file && a?.created === b?.created;
 }
 
 async function exists(path: string) {
@@ -80,6 +113,64 @@ async function inspectStoredSubmodules(directory: string, signal?: AbortSignal):
   }
 }
 
+async function inspectUninitializedSubmodule(
+  path: string, signal?: AbortSignal,
+): Promise<RemovalTarget> {
+  let parent = dirname(path);
+  while (dirname(parent) !== parent && !await exists(join(parent, '.git'))) {
+    parent = dirname(parent);
+  }
+  const top = (await runGit(parent, ['rev-parse', '--show-toplevel'], { signal })).trim();
+  const sub = relative(parent, path).replaceAll('\\', '/');
+  if (pathIdentity(top) !== pathIdentity(parent)
+    || pathIdentity(await realpath(parent)) !== pathIdentity(parent)
+    || !(await readSubmodulePaths(parent, signal)).includes(sub)) {
+    throw new WorktreeRemovalError(`Git 元数据缺失，且不是父仓库记录的未初始化子模块：${path}`);
+  }
+  const directory = await diskIdentity(path);
+  const gitDir = (await runGit(parent, ['rev-parse', '--absolute-git-dir'], { signal })).trim();
+  const commonDir = (await runGit(parent, [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-common-dir',
+  ], { signal })).trim();
+  const entry = await runGit(parent, [
+    'ls-files',
+    '--stage',
+    '-z',
+    '--',
+    sub,
+  ], { signal });
+  const submoduleCommit = /^160000 ([a-f0-9]+) 0\t/.exec(entry)?.[1];
+  if (!submoduleCommit) {
+    throw new WorktreeRemovalError(`子模块索引已变化：${path}`);
+  }
+  const listing = await runGit(parent, [
+    'worktree',
+    'list',
+    '--porcelain',
+    '-z',
+  ], { signal });
+  const mainWorktreePath = listing.split('\0').find((field) => field.startsWith('worktree '))!
+    .slice(9);
+  return {
+    path,
+    state: WorktreeDeletionState.uninitializedSubmodule,
+    main: false,
+    mainWorktreePath,
+    gitDir,
+    commonDir,
+    indexPath: await gitIndexPath(parent, signal),
+    directory,
+    gitDirectory: (await diskIdentity(gitDir))!,
+    survivingRefs: [],
+    detached: false,
+    changes: !!directory && (await readdir(path)).length > 0,
+    submoduleParent: parent,
+    submoduleCommit,
+  };
+}
+
 export async function inspectRemoval(
   worktreePath: string, signal?: AbortSignal,
 ): Promise<RemovalTarget[]> {
@@ -88,6 +179,9 @@ export async function inspectRemoval(
     throw new WorktreeRemovalError('必须选择工作树根目录，不能删除文件系统根目录。');
   }
   const root = resolve(worktreePath);
+  if (!await exists(join(root, '.git'))) {
+    return [await inspectUninitializedSubmodule(root, signal)];
+  }
   if ((await lstat(root)).isSymbolicLink()
     || pathIdentity(await realpath(root)) !== pathIdentity(root)) {
     throw new WorktreeRemovalError('工作树根路径包含符号链接或 junction，不能删除。');
@@ -177,6 +271,7 @@ export async function inspectRemoval(
     const indexPath = await gitIndexPath(path, signal);
     const target: RemovalTarget = {
       path,
+      state: WorktreeDeletionState.checkout,
       gitDir,
       commonDir,
       main,
@@ -184,6 +279,8 @@ export async function inspectRemoval(
         ? top
         : entries[0].find((field) => field.startsWith('worktree '))!.slice(9),
       indexPath,
+      directory: await diskIdentity(path),
+      gitDirectory: (await diskIdentity(gitDir))!,
       head,
       survivingRefs: [],
       branch,
@@ -199,7 +296,11 @@ export async function inspectRemoval(
         throw new WorktreeRemovalError(`子模块路径越界：${child}`);
       }
       const info = await exists(child);
-      if (!info || info.isSymbolicLink() || !await exists(join(child, '.git'))) {
+      if (info?.isSymbolicLink()) {
+        continue;
+      }
+      if (!await exists(join(child, '.git'))) {
+        targets.push(await inspectUninitializedSubmodule(child, signal));
         continue;
       }
       await inspect(child, target);
@@ -208,6 +309,9 @@ export async function inspectRemoval(
 
   await inspect(root);
   for (const target of targets) {
+    if (target.state === WorktreeDeletionState.uninitializedSubmodule) {
+      continue;
+    }
     target.repositoryDataOwner = targets.find((owner) =>
       containsPath(owner.path, target.commonDir)
       || (!owner.main && containsPath(owner.gitDir, target.commonDir)))?.path;
@@ -330,6 +434,41 @@ export async function cleanWorktree(
 export async function deleteWorktree(
   target: RemovalTarget, onPhase?: (phase: WorktreeDeletionPhase) => void,
 ) {
+  const directory = await diskIdentity(target.path);
+  if (!sameDiskIdentity(directory, target.directory)) {
+    throw new WorktreeRemovalError(`工作树目录已被替换，请重新检查：${target.path}`);
+  }
+  if (target.state !== WorktreeDeletionState.checkout) {
+    onPhase?.(WorktreeDeletionPhase.remove);
+    if (await exists(join(target.path, '.git'))) {
+      throw new WorktreeRemovalError(`工作树已重新初始化，请重新检查：${target.path}`);
+    }
+    if (directory) {
+      if (target.state === WorktreeDeletionState.residue) {
+        // Recovery only removes the original empty directory, never new contents.
+        await rmdir(target.path);
+      } else {
+        await removeTree(target.path);
+      }
+    }
+    if (target.state === WorktreeDeletionState.residue && !target.main
+      && !target.submoduleCommit) {
+      const gitDirectory = await diskIdentity(target.gitDir);
+      if (gitDirectory) {
+        if (!sameDiskIdentity(gitDirectory, target.gitDirectory)
+          || pathIdentity(dirname(target.gitDir))
+          !== pathIdentity(join(target.commonDir, 'worktrees'))) {
+          throw new WorktreeRemovalError(`私有 Git 数据目录已变化：${target.gitDir}`);
+        }
+        await rmdir(target.gitDir);
+      }
+    }
+    onPhase?.(WorktreeDeletionPhase.verify);
+    if (await exists(target.path)) {
+      throw new WorktreeRemovalError(`目录仍然存在：${target.path}`);
+    }
+    return;
+  }
   await cleanWorktree(target.path, false, onPhase);
   onPhase?.(WorktreeDeletionPhase.remove);
   if (target.main && !target.repositoryDataOwner && target.submoduleParent) {
