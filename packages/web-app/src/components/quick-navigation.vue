@@ -1,16 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onWatcherCleanup,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { VDialog } from 'vuetify/components/VDialog';
+import { useIntervalFn } from '@vueuse/core';
 import { RecentEntryKind } from '../ui-state/recent-entries-store.ts';
 import { useRecentNavigation } from '../ui-state/use-recent-navigation.ts';
 import { RouteName } from '../router.ts';
 import NavigationEntryIcon from './navigation-entry-icon.vue';
 import WorktreeOpenDialog from './git/worktree-open-dialog.vue';
+import { appKey } from '../app-context.ts';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
+const app = inject(appKey)!;
 const route = useRoute();
 const { recents, rows, workspaces } = useRecentNavigation();
 const open = ref(false);
@@ -22,6 +35,32 @@ const pathDialogOpen = ref(false);
 const search = useTemplateRef<HTMLInputElement>('search');
 const results = useTemplateRef<HTMLDivElement>('results');
 let previousFocus: HTMLElement | undefined;
+const now = ref(Date.now());
+const { pause, resume } = useIntervalFn(() => now.value = Date.now(), 60_000, {
+  immediate: false,
+  immediateCallback: true,
+});
+const timeFormatter = computed(() => new Intl.RelativeTimeFormat(locale.value, {
+  numeric: 'always',
+  style: 'narrow',
+}));
+const timeUnits = [
+  ['year', 365 * 86_400_000],
+  ['month', 30 * 86_400_000],
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+] as const;
+
+function relativeTime(timestamp: number) {
+  const difference = timestamp - now.value;
+  if (Math.abs(difference) < 60_000) {
+    return t('quickNavigation.justNow');
+  }
+  const [unit, milliseconds] = timeUnits.find(([, duration]) =>
+    Math.abs(difference) >= duration)!;
+  return timeFormatter.value.format(Math.trunc(difference / milliseconds), unit);
+}
 
 const title = computed(() => kind.value === RecentEntryKind.worktree
   ? t('quickNavigation.repositories')
@@ -33,6 +72,8 @@ const entries = computed(() => {
     && `${row.name} ${row.detail}`.toLocaleLowerCase().includes(text))
     .map((row) => ({
       ...row,
+      timestamp: row.entry.openedAt
+        ?? (row.createdAt === undefined ? undefined : Date.parse(row.createdAt)),
       current: row.entry.kind === RecentEntryKind.workspace
         && route.name === RouteName.workspace && route.params.name === row.name,
     }));
@@ -44,10 +85,27 @@ const additionalTitle = computed(() => kind.value === RecentEntryKind.workspace
 watch(entries, () => activeIndex.value = 0);
 watch(() => route.fullPath, () => open.value = false);
 watch(open, (visible) => {
-  if (!visible) {
+  if (visible) {
+    resume();
+  } else {
+    pause();
     restoreFocus();
   }
 }, { flush: 'post' });
+watch([open, kind], async ([visible, mode]) => {
+  if (!visible || mode !== RecentEntryKind.workspace) {
+    return;
+  }
+  const controller = new AbortController();
+  onWatcherCleanup(() => controller.abort());
+  try {
+    await app.refreshCatalog(controller.signal);
+  } catch (cause: unknown) {
+    if (!controller.signal.aborted) {
+      error.value = String(cause);
+    }
+  }
+});
 watch(activeIndex, async () => {
   await nextTick();
   results.value?.querySelector<HTMLElement>('[aria-selected="true"]')
@@ -251,10 +309,28 @@ onBeforeUnmount(() => {
           <span class="quick-navigation-entry-name">{{ row.name }}</span>
           <span class="quick-navigation-entry-detail">{{ row.detail }}</span>
         </span>
-        <span
-          v-if="row.current"
-          class="quick-navigation-current"
-        >{{ t('quickNavigation.current') }}</span>
+        <span class="quick-navigation-entry-meta">
+          <span
+            v-if="row.current"
+            class="quick-navigation-current"
+          >{{ t('quickNavigation.current') }}</span>
+          <time
+            v-if="row.timestamp !== undefined"
+            class="quick-navigation-time"
+            :datetime="new Date(row.timestamp).toISOString()"
+            :title="t(row.entry.openedAt === undefined
+              ? 'quickNavigation.createdAt' : 'quickNavigation.openedAt', {
+              time: new Date(row.timestamp).toLocaleString(locale),
+            })"
+          >{{ row.entry.openedAt === undefined
+            ? t('quickNavigation.createdAgo', { time: relativeTime(row.timestamp) })
+            : relativeTime(row.timestamp) }}</time>
+          <span
+            v-else
+            class="quick-navigation-time"
+            :title="t('quickNavigation.openingTimeUnknown')"
+          >—</span>
+        </span>
       </button>
       <p
         v-if="!entries.length"
@@ -357,6 +433,9 @@ onBeforeUnmount(() => {
     gap: .15rem;
   }
   .quick-navigation-current { flex-shrink: 0; font-size: .7rem; color: var(--ws-blue); }
+  .quick-navigation-entry-meta { display: flex; flex-direction: column; align-items: flex-end;
+    flex-shrink: 0; gap: .1rem; white-space: nowrap; }
+  .quick-navigation-time { font-size: .7rem; color: var(--ws-muted); }
   .quick-navigation-entry-name,
   .quick-navigation-entry-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .quick-navigation-entry-name { font-weight: 500; }

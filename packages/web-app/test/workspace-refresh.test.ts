@@ -78,6 +78,7 @@ function openWorkspace() {
           name: entry.name,
           fileName: `${entry.id}.glink-workspace.yaml`,
           projectCount: entry.projects.length,
+          createdAt: entry.createdAt,
           updatedAt: entry.updatedAt,
         })),
       };

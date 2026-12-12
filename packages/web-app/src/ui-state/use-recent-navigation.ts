@@ -15,6 +15,7 @@ export interface RecentNavigationRow {
   entry: RecentEntry;
   name: string;
   detail: string;
+  createdAt?: string;
   to: RouteLocationRaw;
 }
 
@@ -24,20 +25,31 @@ export function useRecentNavigation() {
   const recents = useRecentEntriesStore();
   const workspaces = computed(() => {
     const recentOrder = new Map(recents.entries.map((entry, index) =>
-      [recentEntryKey(entry), index]));
-    return (app.catalog.value?.workspaces ?? []).map((workspace): RecentNavigationRow => {
-      const entry: RecentEntry = { kind: RecentEntryKind.workspace, id: workspace.id };
+      [recentEntryKey(entry), { index, openedAt: entry.openedAt }]));
+    return [...app.catalog.value?.workspaces ?? []].sort((a, b) => {
+      const aVisit = recentOrder.get(`workspace:${a.id}`);
+      const bVisit = recentOrder.get(`workspace:${b.id}`);
+      const aCreated = Date.parse(a.createdAt);
+      const bCreated = Date.parse(b.createdAt);
+      const aTime = Math.max(aCreated, aVisit?.openedAt ?? aCreated);
+      const bTime = Math.max(bCreated, bVisit?.openedAt ?? bCreated);
+      return bTime - aTime
+        || (aVisit?.index ?? recents.entries.length) - (bVisit?.index ?? recents.entries.length)
+        || a.name.localeCompare(b.name);
+    }).map((workspace): RecentNavigationRow => {
+      const entry: RecentEntry = {
+        kind: RecentEntryKind.workspace,
+        id: workspace.id,
+        openedAt: recentOrder.get(`workspace:${workspace.id}`)?.openedAt,
+      };
       return {
         key: recentEntryKey(entry),
         entry,
         name: workspace.name,
         detail: t('workspace.projectCount', workspace.projectCount),
+        createdAt: workspace.createdAt,
         to: { name: RouteName.workspace, params: { name: workspace.name } },
       };
-    }).sort((a, b) => {
-      const aRank = recentOrder.get(a.key) ?? recents.entries.length;
-      const bRank = recentOrder.get(b.key) ?? recents.entries.length;
-      return aRank - bRank || a.name.localeCompare(b.name);
     });
   });
   const rows = computed(() => recents.entries.flatMap((entry): RecentNavigationRow[] => {

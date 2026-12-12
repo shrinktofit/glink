@@ -78,12 +78,16 @@ describe('Remembering only successfully opened pages', () => {
     complete(overview);
     await flushPromises();
     expect(recents.entries).toEqual([
-      { kind: RecentEntryKind.worktree, path: overview.rootPath },
+      { kind: RecentEntryKind.worktree, path: overview.rootPath, openedAt: expect.any(Number) },
     ]);
     recents.recordWorkspace('another');
     window.dispatchEvent(new Event('focus'));
     await flushPromises();
-    expect(recents.entries[0]).toEqual({ kind: RecentEntryKind.workspace, id: 'another' });
+    expect(recents.entries[0]).toEqual({
+      kind: RecentEntryKind.workspace,
+      id: 'another',
+      openedAt: expect.any(Number),
+    });
   });
 
   it('does not remember a worktree whose Git metadata failed to load', async () => {
@@ -131,6 +135,10 @@ describe('Remembering only successfully opened pages', () => {
     complete({ id: 'alpha' });
     await flushPromises();
     expect(wrapper.findComponent({ name: 'WorkspacePage' }).exists()).toBe(true);
-    expect(recents.entries).toEqual([{ kind: RecentEntryKind.workspace, id: 'alpha' }]);
+    expect(recents.entries).toEqual([{
+      kind: RecentEntryKind.workspace,
+      id: 'alpha',
+      openedAt: expect.any(Number),
+    }]);
   });
 });

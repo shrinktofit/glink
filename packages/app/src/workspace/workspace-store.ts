@@ -71,6 +71,7 @@ function validateDocument(value: unknown): asserts value is WorkspaceDocument {
     doc?.version !== 3
     || typeof doc.id !== 'string'
     || typeof doc.name !== 'string'
+    || typeof doc.createdAt !== 'string' || !Number.isFinite(Date.parse(doc.createdAt))
     || !Array.isArray(doc.projects)
     || !Array.isArray(doc.connections)
   ) {
@@ -119,6 +120,14 @@ export class WorkspaceStore {
         flag: 'wx',
       });
     }
+    const catalog = await store.catalog();
+    if (catalog.workspaces.some((workspace) => workspace.createdAt === undefined)) {
+      const workspaces = await Promise.all(catalog.workspaces.map(async (workspace) =>
+        workspace.createdAt === undefined
+          ? { ...workspace, createdAt: (await store.get(workspace.id)).createdAt }
+          : workspace));
+      await store._writeState({ version: 1, workspaces });
+    }
     return store;
   }
 
@@ -134,7 +143,9 @@ export class WorkspaceStore {
           !entry
           || typeof entry.id !== 'string'
           || entry.fileName !== `${entry.id}.glink-workspace.yaml`
-          || typeof entry.name !== 'string',
+          || typeof entry.name !== 'string'
+          || (entry.createdAt !== undefined && (typeof entry.createdAt !== 'string'
+            || !Number.isFinite(Date.parse(entry.createdAt)))),
       )
     ) {
       throw new WorkspaceError('Invalid Glink state.yaml.');
@@ -565,6 +576,7 @@ export class WorkspaceStore {
       name: document.name,
       fileName,
       projectCount: document.projects.length,
+      createdAt: document.createdAt,
       updatedAt: document.updatedAt,
     };
     await this._writeState({

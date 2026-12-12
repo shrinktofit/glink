@@ -9,9 +9,11 @@ export enum RecentEntryKind {
 }
 
 const maxEntries = 20;
+// Persisted v1 entries predate visit timestamps; record a time on their next successful visit.
+const openedAt = z.number().int().nonnegative().optional();
 const recentEntrySchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal(RecentEntryKind.workspace), id: z.string().min(1) }),
-  z.object({ kind: z.literal(RecentEntryKind.worktree), path: z.string().min(1) }),
+  z.object({ kind: z.literal(RecentEntryKind.workspace), id: z.string().min(1), openedAt }),
+  z.object({ kind: z.literal(RecentEntryKind.worktree), path: z.string().min(1), openedAt }),
 ]);
 export type RecentEntry = z.infer<typeof recentEntrySchema>;
 
@@ -39,7 +41,10 @@ export const useRecentEntriesStore = defineStore('recent-entries', () => {
 
   function remember(entry: RecentEntry) {
     const key = recentEntryKey(entry);
-    entries.value = [entry, ...entries.value.filter((item) => recentEntryKey(item) !== key)]
+    entries.value = [
+      { ...entry, openedAt: Date.now() },
+      ...entries.value.filter((item) => recentEntryKey(item) !== key),
+    ]
       .slice(0, maxEntries);
   }
 

@@ -27,7 +27,7 @@ import {
   type WorktreePreflightEvent,
   type WorkspaceWorktreeDeletionInspection,
 } from '@glink/protocol/git';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import {
   WorkspaceConnectionKind,
   type GlinkCatalog,
@@ -174,6 +174,39 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
       throw new Error('Unexpected test directory.');
     }
     await rm(directory, { recursive: true, force: true });
+  });
+
+  it('restores actual workspace creation times when reopening a legacy catalog', async () => {
+    /// @case A pre-upgrade catalog lacks creation times and has newer modification times.
+    /// @expect Read creation from each workspace document and persist it in the catalog;
+    /// never substitute its modification time or the time of this restart.
+    const workspace = await create([]);
+    expect((await request<GlinkCatalog>('glink/state')).workspaces[0].createdAt)
+      .toBe(workspace.createdAt);
+    const createdAt = '2026-01-02T03:04:05.000Z';
+    const updatedAt = '2026-12-01T00:00:00.000Z';
+    await writeFile(join(home, 'workspaces', `${workspace.id}.glink-workspace.yaml`), stringify({
+      ...workspace,
+      createdAt,
+      updatedAt,
+    }));
+    const legacy = {
+      version: 1,
+      workspaces: [{
+        id: workspace.id,
+        name: workspace.name,
+        fileName: `${workspace.id}.glink-workspace.yaml`,
+        projectCount: 0,
+        updatedAt,
+      }],
+    };
+    await writeFile(join(home, 'state.yaml'), stringify(legacy));
+    await stop();
+    await start();
+    const catalog = await request<GlinkCatalog>('glink/state');
+    expect(catalog.workspaces[0]).toMatchObject({ createdAt, updatedAt });
+    expect(parse(await readFile(join(home, 'state.yaml'), 'utf8')).workspaces[0])
+      .toMatchObject({ createdAt, updatedAt });
   });
 
   it('defaults projects to enabled and preserves their state during synchronization', async () => {

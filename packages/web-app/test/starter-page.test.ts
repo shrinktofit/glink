@@ -29,7 +29,12 @@ async function openStarter() {
     ],
   });
   await router.push('/');
-  const workspace = { id: 'alpha', name: 'Renamed workspace', projectCount: 4 };
+  const workspace = {
+    id: 'alpha',
+    name: 'Renamed workspace',
+    projectCount: 4,
+    createdAt: '2026-11-01T00:00:00Z',
+  };
   const app = {
     catalog: shallowRef({ workspaces: [workspace] }),
     refreshCatalog: vi.fn().mockResolvedValue(undefined),

@@ -1,13 +1,31 @@
 // @vitest-environment happy-dom
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecentEntryKind, useRecentEntriesStore } from '../src/ui-state/recent-entries-store.ts';
+
+const openedAt = Date.parse('2026-12-01T10:00:00Z');
 
 describe('Browser-local recently opened workspaces and worktrees', () => {
   beforeEach(() => {
     localStorage.clear();
     setActivePinia(createPinia());
+    vi.spyOn(Date, 'now').mockReturnValue(openedAt);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reads legacy visits and timestamps their next successful opening', async () => {
+    /// @case Local v1 history contains an old workspace visit without an opening timestamp.
+    /// @expect Preserve its identity, then persist an accurate time when that workspace opens.
+    localStorage.setItem('glink.recent-entries.v1', JSON.stringify([
+      { kind: RecentEntryKind.workspace, id: 'alpha' },
+    ]));
+    const recents = useRecentEntriesStore();
+    expect(recents.entries).toEqual([{ kind: RecentEntryKind.workspace, id: 'alpha' }]);
+    recents.recordWorkspace('alpha');
+    await nextTick();
+    expect(JSON.parse(localStorage.getItem('glink.recent-entries.v1')!))
+      .toEqual([{ kind: RecentEntryKind.workspace, id: 'alpha', openedAt }]);
   });
 
   it('deduplicates visits and restores their order in a new session', async () => {
@@ -24,9 +42,9 @@ describe('Browser-local recently opened workspaces and worktrees', () => {
 
     const restored = useRecentEntriesStore(createPinia());
     expect(restored.entries).toEqual([
-      { kind: RecentEntryKind.worktree, path: 'C:/repos/project' },
-      { kind: RecentEntryKind.workspace, id: 'beta' },
-      { kind: RecentEntryKind.workspace, id: 'alpha' },
+      { kind: RecentEntryKind.worktree, path: 'C:/repos/project', openedAt },
+      { kind: RecentEntryKind.workspace, id: 'beta', openedAt },
+      { kind: RecentEntryKind.workspace, id: 'alpha', openedAt },
     ]);
   });
 
@@ -39,11 +57,11 @@ describe('Browser-local recently opened workspaces and worktrees', () => {
     recents.recordWorktree('/repos/project');
     recents.pruneWorkspaces(['renamed']);
     expect(recents.entries).toEqual([
-      { kind: RecentEntryKind.worktree, path: '/repos/project' },
-      { kind: RecentEntryKind.workspace, id: 'renamed' },
+      { kind: RecentEntryKind.worktree, path: '/repos/project', openedAt },
+      { kind: RecentEntryKind.workspace, id: 'renamed', openedAt },
     ]);
     recents.remove({ kind: RecentEntryKind.worktree, path: '/repos/project' });
-    expect(recents.entries).toEqual([{ kind: RecentEntryKind.workspace, id: 'renamed' }]);
+    expect(recents.entries).toEqual([{ kind: RecentEntryKind.workspace, id: 'renamed', openedAt }]);
   });
 
   it('bounds the history while preserving recent revisits', () => {
@@ -54,10 +72,12 @@ describe('Browser-local recently opened workspaces and worktrees', () => {
       recents.recordWorktree(`/repos/${index}`);
     }
     expect(recents.entries).toHaveLength(20);
-    expect(recents.entries.at(-1)).toEqual({ kind: RecentEntryKind.worktree, path: '/repos/10' });
+    expect(recents.entries.at(-1))
+      .toEqual({ kind: RecentEntryKind.worktree, path: '/repos/10', openedAt });
     recents.recordWorktree('/repos/15');
     expect(recents.entries).toHaveLength(20);
-    expect(recents.entries[0]).toEqual({ kind: RecentEntryKind.worktree, path: '/repos/15' });
+    expect(recents.entries[0])
+      .toEqual({ kind: RecentEntryKind.worktree, path: '/repos/15', openedAt });
   });
 
   it('cleans up deleted worktree roots without dropping similarly named siblings', () => {
@@ -69,7 +89,7 @@ describe('Browser-local recently opened workspaces and worktrees', () => {
     recents.recordWorktree('C:/repos/parent-other');
     recents.removeWorktrees(['C:\\repos\\parent']);
     expect(recents.entries).toEqual([
-      { kind: RecentEntryKind.worktree, path: 'C:/repos/parent-other' },
+      { kind: RecentEntryKind.worktree, path: 'C:/repos/parent-other', openedAt },
     ]);
   });
 });

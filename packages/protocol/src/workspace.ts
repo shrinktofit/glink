@@ -66,6 +66,7 @@ export interface WorkspaceSummary {
   name: string;
   fileName: string;
   projectCount: number;
+  createdAt: string;
   updatedAt: string;
 }
 

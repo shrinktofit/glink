@@ -11,8 +11,14 @@ import QuickNavigation from '../src/components/quick-navigation.vue';
 import { useRecentEntriesStore } from '../src/ui-state/recent-entries-store.ts';
 
 enableAutoUnmount(afterEach);
-beforeEach(() => localStorage.clear());
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T10:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 async function openNavigation() {
   const pinia = createPinia();
@@ -37,11 +43,32 @@ async function openNavigation() {
   await router.push('/');
   const app = {
     catalog: shallowRef({ workspaces: [
-      { id: 'alpha', name: 'Alpha workspace', projectCount: 3 },
-      { id: 'beta', name: 'Beta workspace', projectCount: 1 },
-      { id: 'zulu', name: 'Zulu workspace', projectCount: 2 },
-      { id: 'aardvark', name: 'Aardvark workspace', projectCount: 0 },
+      {
+        id: 'alpha',
+        name: 'Alpha workspace',
+        projectCount: 3,
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+      {
+        id: 'beta',
+        name: 'Beta workspace',
+        projectCount: 1,
+        createdAt: '2026-11-02T00:00:00Z',
+      },
+      {
+        id: 'zulu',
+        name: 'Zulu workspace',
+        projectCount: 2,
+        createdAt: '2026-11-04T00:00:00Z',
+      },
+      {
+        id: 'aardvark',
+        name: 'Aardvark workspace',
+        projectCount: 0,
+        createdAt: '2026-11-03T00:00:00Z',
+      },
     ] }),
+    refreshCatalog: vi.fn().mockResolvedValue(undefined),
   };
   const wrapper = mount(QuickNavigation, {
     attachTo: document.body,
@@ -76,9 +103,143 @@ async function press(
 }
 
 describe('Global repository and workspace quick navigation', () => {
+  it('shows compact opening ages and labels creation-only dates honestly', async () => {
+    /// @case A workspace was opened five minutes ago; another has only a creation timestamp.
+    /// @expect Distinguish those dates in each row, retain the current marker and localize them.
+    const { wrapper, router } = await openNavigation();
+    await router.push({ name: RouteName.workspace, params: { name: 'Alpha workspace' } });
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-01T10:05:00Z'));
+    await press('w');
+    const alpha = wrapper.findAll('[role="option"]')
+      .find((row) => row.text().includes('Alpha workspace'))!;
+    const zulu = wrapper.findAll('[role="option"]')
+      .find((row) => row.text().includes('Zulu workspace'))!;
+    expect(alpha.get('time').text()).toBe('5m ago');
+    expect(alpha.get('time').attributes('datetime')).toBe('2026-12-01T10:00:00.000Z');
+    expect(alpha.get('.quick-navigation-current').text()).toBe('Current');
+    expect(zulu.get('time').text()).toBe('Created 27d ago');
+    wrapper.vm.$i18n.locale = 'zh-CN';
+    await flushPromises();
+    expect(alpha.get('time').text()).toBe('5分钟前');
+    expect(zulu.get('time').text()).toBe('27天前创建');
+  });
+
+  it('updates ages without resetting the active keyboard selection', async () => {
+    /// @case The panel stays open across a minute tick after the user selects its second row.
+    /// @expect Refresh relative ages while preserving the active option and keyboard focus.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { wrapper } = await openNavigation();
+    await press('w');
+    const input = wrapper.get('[role="combobox"]');
+    await press('ArrowDown', {}, input.element);
+    expect(wrapper.findAll('[role="option"]')[1].attributes('aria-selected')).toBe('true');
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-01T10:05:00Z'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flushPromises();
+    expect(wrapper.findAll('[role="option"]')[1].get('time').text()).toBe('5m ago');
+    expect(wrapper.findAll('[role="option"]')[1].attributes('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(input.element);
+  });
+
+  it('refreshes the workspace catalog each time the panel opens', async () => {
+    /// @case Another client creates a workspace while Glink remains on its current page.
+    /// @expect Opening W fetches the latest catalog; reopening it discovers later changes too.
+    const { wrapper, app } = await openNavigation();
+    app.refreshCatalog.mockImplementationOnce(() => {
+      app.catalog.value = { workspaces: [
+        ...app.catalog.value.workspaces,
+        {
+          id: 'external',
+          name: 'External workspace',
+          projectCount: 1,
+          createdAt: '2026-12-01T11:00:00Z',
+        },
+      ] };
+      return Promise.resolve();
+    });
+    await press('w');
+    expect(wrapper.findAll('.quick-navigation-entry-name').map((row) => row.text()))
+      .toContain('External workspace');
+    await press('Escape');
+    app.refreshCatalog.mockImplementationOnce(() => {
+      app.catalog.value = { workspaces: app.catalog.value.workspaces.map((entry) =>
+        entry.id === 'external' ? { ...entry, name: 'Renamed externally' } : entry) };
+      return Promise.resolve();
+    });
+    await press('w');
+    const names = wrapper.findAll('.quick-navigation-entry-name').map((row) => row.text());
+    expect(names).toContain('Renamed externally');
+    expect(names).not.toContain('External workspace');
+  });
+
+  it('keeps search usable while refreshing and reports catalog failures', async () => {
+    /// @case Opening W starts a slow catalog read, then the backend reports an error.
+    /// @expect Existing entries and search remain usable, and the failed refresh is visible.
+    const { wrapper, app } = await openNavigation();
+    let fail!: (cause: Error) => void;
+    app.refreshCatalog.mockImplementationOnce(() => new Promise((_fulfill, reject) => {
+      fail = reject;
+    }));
+    await press('w');
+    await wrapper.get('[role="combobox"]').setValue('Zulu');
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(1);
+    expect(app.refreshCatalog).toHaveBeenCalledOnce();
+    fail(new Error('Workspace catalog unavailable.'));
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Workspace catalog unavailable.');
+    expect(wrapper.get('[role="combobox"]').element).toBe(document.activeElement);
+    expect(wrapper.get('[role="option"]').text()).toContain('Zulu workspace');
+  });
+
+  it('orders workspace creation and successful visits on the same timeline', async () => {
+    /// @case A newly created workspace was never visited; an older workspace is opened later.
+    /// @expect Creation promotes the new workspace, then a later visit promotes the old one.
+    /// Metadata updates alone must not change this ordering.
+    const { wrapper, app, recents } = await openNavigation();
+    const recent = {
+      id: 'newest',
+      name: 'Newest workspace',
+      projectCount: 0,
+      createdAt: '2026-12-01T11:00:00Z',
+    };
+    app.catalog.value = { workspaces: [...app.catalog.value.workspaces, recent] };
+    await press('w');
+    expect(wrapper.findAll('.quick-navigation-entry-name').slice(0, 3).map((row) => row.text()))
+      .toEqual(['Newest workspace', 'Beta workspace', 'Alpha workspace']);
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-01T12:00:00Z'));
+    recents.recordWorkspace('alpha');
+    await flushPromises();
+    expect(wrapper.findAll('.quick-navigation-entry-name').slice(0, 3).map((row) => row.text()))
+      .toEqual(['Alpha workspace', 'Newest workspace', 'Beta workspace']);
+    app.catalog.value = { workspaces: app.catalog.value.workspaces.map((entry) => ({
+      ...entry,
+      updatedAt: '2026-12-01T13:00:00Z',
+    })) };
+    await flushPromises();
+    expect(wrapper.findAll('.quick-navigation-entry-name').slice(0, 3).map((row) => row.text()))
+      .toEqual(['Alpha workspace', 'Newest workspace', 'Beta workspace']);
+  });
+
+  it('does not report an obsolete workspace refresh in the repository panel', async () => {
+    /// @case A workspace refresh is pending when the user switches from W to R.
+    /// @expect A late workspace error cannot replace or pollute repository navigation.
+    const { wrapper, app } = await openNavigation();
+    let fail!: (cause: Error) => void;
+    app.refreshCatalog.mockImplementationOnce(() => new Promise((_fulfill, reject) => {
+      fail = reject;
+    }));
+    await press('w');
+    await press('r');
+    fail(new Error('Obsolete workspace request.'));
+    await flushPromises();
+    expect(wrapper.get('h2').text()).toBe('Recent repositories');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(2);
+  });
+
   it('lists recent repositories and all workspaces without recording visits', async () => {
     /// @case R and W open with mixed recent entries and workspaces that were never visited.
-    /// @expect W puts recent workspaces first and sorts the remainder by name without duplicates.
+    /// @expect W orders known visits and creations newest first without recording a visit.
     const { wrapper, recents } = await openNavigation();
     const before = structuredClone(recents.entries);
     expect((await press('r')).defaultPrevented).toBe(true);
@@ -93,8 +254,8 @@ describe('Global repository and workspace quick navigation', () => {
     expect(wrapper.findAll('.quick-navigation-entry-name').map((row) => row.text())).toEqual([
       'Beta workspace',
       'Alpha workspace',
-      'Aardvark workspace',
       'Zulu workspace',
+      'Aardvark workspace',
     ]);
     expect(recents.entries).toEqual(before);
   });
@@ -129,7 +290,12 @@ describe('Global repository and workspace quick navigation', () => {
     } = await openNavigation();
     recents.recordWorkspace('removed');
     app.catalog.value = { workspaces: [
-      { id: 'alpha', name: 'Renamed workspace', projectCount: 3 },
+      {
+        id: 'alpha',
+        name: 'Renamed workspace',
+        projectCount: 3,
+        createdAt: '2026-11-01T00:00:00Z',
+      },
     ] };
     await press('w');
     expect(wrapper.findAll('[role="option"]')).toHaveLength(1);
@@ -157,17 +323,17 @@ describe('Global repository and workspace quick navigation', () => {
 
   it('lists every workspace without recent history and opens workspace management', async () => {
     /// @case The browser has no recent visits but Glink manages four workspaces.
-    /// @expect W lists all four alphabetically and provides a working management action.
+    /// @expect W lists all four by creation time and provides a working management action.
     const { wrapper, recents, router } = await openNavigation();
     for (const entry of [...recents.entries]) {
       recents.remove(entry);
     }
     await press('w');
     expect(wrapper.findAll('.quick-navigation-entry-name').map((row) => row.text())).toEqual([
-      'Aardvark workspace',
-      'Alpha workspace',
-      'Beta workspace',
       'Zulu workspace',
+      'Aardvark workspace',
+      'Beta workspace',
+      'Alpha workspace',
     ]);
     await wrapper.get('[aria-label="Manage workspaces…"]').trigger('click');
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe(RouteName.workspaceStarter));
