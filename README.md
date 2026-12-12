@@ -15,5 +15,9 @@ Glink 是一个本地 Git 工作台，把一起开发的多个仓库和 worktree
 
 工作区配置保存在本地 YAML 文件中。
 
+MCP 的 `delete_worktree({ worktreePath: "绝对路径" })` 可删除尚未加入 Glink 的 Git worktree。
+有修改、提交丢失风险或受影响的 Glink 项目时，会先请求用户确认；删除 linked worktree 会保留分支。
+按工作区项目选择删除仍使用 `delete_workspace_worktrees({ workspaceId, projectIds })`。
+
 开发前运行 `git submodule update --init vendor/vscode`，再执行 `pnpm install` 和
 `node --run build`。VS Code 子模块为合并编辑器提供源码，版本与 Monaco 保持一致。

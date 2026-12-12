@@ -10,7 +10,7 @@ import {
 } from '@modelcontextprotocol/server';
 import {
   PreflightState,
-  type WorkspaceWorktreeDeletionPlan,
+  type WorktreeDeletionReviewPlan,
   type WorktreeDeletionResult,
 } from '@glink/protocol/git';
 import {
@@ -23,10 +23,10 @@ import {
 interface PendingDeletion {
   id: string;
   selection: string;
-  review: WorkspaceWorktreeDeletionPlan;
+  review: WorktreeDeletionReviewPlan;
 }
 
-export class WorkspaceWorktreeDeletion {
+export class WorktreeDeletion {
   constructor(backendUrl: URL) {
     this._backendUrl = backendUrl;
   }
@@ -40,19 +40,27 @@ export class WorkspaceWorktreeDeletion {
   }
 
   async delete(
-    input: ToolInput<GlinkToolName.planWorkspaceWorktreeDeletion>,
+    input: ToolInput<
+      GlinkToolName.planWorkspaceWorktreeDeletion | GlinkToolName.planWorktreeDeletion
+    >,
     context: ServerContext,
     clientCapabilities?: ClientCapabilities,
   ): Promise<CallToolResult | InputRequiredResult> {
     const signal = context.mcpReq.signal;
     try {
-      const selection = JSON.stringify([input.workspaceId, [...new Set(input.projectIds)].sort()]);
+      const workspace = 'workspaceId' in input;
+      const planTool = workspace
+        ? GlinkToolName.planWorkspaceWorktreeDeletion
+        : GlinkToolName.planWorktreeDeletion;
+      const selection = JSON.stringify(workspace
+        ? [planTool, input.workspaceId, [...new Set(input.projectIds)].sort()]
+        : [planTool, input.worktreePath]);
       const pending = context.mcpReq.requestState<PendingDeletion>();
       if (pending && pending.selection !== selection) {
         this._pending.delete(pending.id);
         throw new Error('删除范围与用户确认的范围不一致，未执行删除。');
       }
-      const review = pending?.review ?? await this._inspect(input, signal);
+      const review = pending?.review ?? await this._inspect(planTool, input, signal);
       const token = review.token;
       if (!token) {
         return {
@@ -122,7 +130,9 @@ export class WorkspaceWorktreeDeletion {
         }
       }
       signal.throwIfAborted();
-      const result = await this._remove(token, signal);
+      const result = await this._remove(workspace
+        ? GlinkToolName.executeWorkspaceWorktreeDeletion
+        : GlinkToolName.executeWorktreeDeletion, token, signal);
       return {
         content: [{ type: 'text', text: JSON.stringify(result) }],
         structuredContent: result,
@@ -139,10 +149,11 @@ export class WorkspaceWorktreeDeletion {
   private readonly _pending = new Map<string, PendingDeletion>();
 
   private async _inspect(
-    input: ToolInput<GlinkToolName.planWorkspaceWorktreeDeletion>, signal: AbortSignal,
+    name: GlinkToolName.planWorkspaceWorktreeDeletion | GlinkToolName.planWorktreeDeletion,
+    input: ToolInput<typeof name>, signal: AbortSignal,
   ) {
     const response = await fetch(
-      new URL(`${toolsPath}/${GlinkToolName.planWorkspaceWorktreeDeletion}`, this._backendUrl),
+      new URL(`${toolsPath}/${name}`, this._backendUrl),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -158,13 +169,16 @@ export class WorkspaceWorktreeDeletion {
       const failure = await response.json() as ToolErrorResponse;
       throw new Error(failure.error);
     }
-    return await response.json() as WorkspaceWorktreeDeletionPlan;
+    return await response.json() as WorktreeDeletionReviewPlan;
   }
 
-  private async _remove(token: string, signal: AbortSignal) {
+  private async _remove(
+    name: GlinkToolName.executeWorkspaceWorktreeDeletion | GlinkToolName.executeWorktreeDeletion,
+    token: string, signal: AbortSignal,
+  ) {
     const interrupted = '工作树删除结果未知。请先读取工作区并核实磁盘状态，请勿自动重试删除。';
     const response = await fetch(
-      new URL(`${toolsPath}/${GlinkToolName.executeWorkspaceWorktreeDeletion}`, this._backendUrl),
+      new URL(`${toolsPath}/${name}`, this._backendUrl),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

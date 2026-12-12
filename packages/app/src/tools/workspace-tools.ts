@@ -107,5 +107,15 @@ export async function executeWorkspaceTool(
     const args = parseToolInput(toolName, input);
     return deletion.deleteWorkspaceWorktrees(args.token);
   }
+
+  case GlinkToolName.planWorktreeDeletion: {
+    const args = parseToolInput(toolName, input);
+    return deletion.planWorktreeDeletion(args.worktreePath, signal);
+  }
+
+  case GlinkToolName.executeWorktreeDeletion: {
+    const args = parseToolInput(toolName, input);
+    return deletion.deleteWorktreeByPath(args.token);
+  }
   }
 }

@@ -40,7 +40,7 @@ export interface WorktreeDeletionPlan {
   references: WorktreeDeletionReference[];
 }
 
-export interface WorkspaceWorktreeDeletionCandidate {
+export interface WorktreeDeletionCandidate {
   path: string;
   projectNames: string[];
   worktrees: WorktreeDeletionTarget[];
@@ -50,7 +50,7 @@ export interface WorkspaceWorktreeDeletionCandidate {
 
 export interface WorkspaceWorktreeDeletionInspection {
   token: string;
-  candidates: WorkspaceWorktreeDeletionCandidate[];
+  candidates: WorktreeDeletionCandidate[];
 }
 
 export interface WorktreeDeletionCheckResult {
@@ -58,7 +58,7 @@ export interface WorktreeDeletionCheckResult {
   detail: string;
 }
 
-export interface WorkspaceWorktreeDeletionReview extends WorkspaceWorktreeDeletionCandidate {
+export interface WorktreeDeletionReview extends WorktreeDeletionCandidate {
   merge?: CommitMergeResult;
   checks: {
     references: WorktreeDeletionCheckResult;
@@ -68,12 +68,15 @@ export interface WorkspaceWorktreeDeletionReview extends WorkspaceWorktreeDeleti
   };
 }
 
-export interface WorkspaceWorktreeDeletionPlan {
-  workspaceId: string;
-  projectIds: string[];
+export interface WorktreeDeletionReviewPlan {
   /** Present only when the reviewed scope has no blocking errors. Single use. */
   token?: string;
-  candidates: WorkspaceWorktreeDeletionReview[];
+  candidates: WorktreeDeletionReview[];
+}
+
+export interface WorkspaceWorktreeDeletionPlan extends WorktreeDeletionReviewPlan {
+  workspaceId: string;
+  projectIds: string[];
 }
 
 export interface WorktreeDeletionResult {

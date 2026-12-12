@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { GitRevisionKind } from './git.js';
 import type {
   WorkspaceWorktreeDeletionPlan,
+  WorktreeDeletionReviewPlan,
   WorktreeDeletionResult,
 } from './worktree-deletion.ts';
 import {
@@ -22,6 +23,8 @@ export enum GlinkToolName {
   syncWorkspace = 'sync_workspace',
   planWorkspaceWorktreeDeletion = 'plan_workspace_worktree_deletion',
   executeWorkspaceWorktreeDeletion = 'execute_workspace_worktree_deletion',
+  planWorktreeDeletion = 'plan_worktree_deletion',
+  executeWorktreeDeletion = 'execute_worktree_deletion',
 }
 
 export enum ToolAccess {
@@ -180,6 +183,32 @@ export const workspaceTools = {
     access: ToolAccess.write,
     inputSchema: z.strictObject({ token: identifier }),
   },
+
+  [GlinkToolName.planWorktreeDeletion]: {
+    description: 'Plan physical deletion of a Git worktree by absolute root path, including '
+      + 'worktrees not registered in Glink. Does not register the worktree or change files. '
+      + 'Expands nested registered worktrees and submodules. Reports local changes, commit '
+      + 'retention, repository data loss and all affected Glink projects. External project '
+      + 'dependencies, locked worktrees, links and main repositories with other worktrees block '
+      + 'deletion. Warnings require user authorization for the entire expanded scope. '
+      + 'A returned token is single-use and bound to this path deletion scope.',
+    access: ToolAccess.read,
+    inputSchema: z.strictObject({ worktreePath: z.string().min(1) }),
+  },
+
+  [GlinkToolName.executeWorktreeDeletion]: {
+    description: 'Execute a reviewed path deletion using only the token from '
+      + 'plan_worktree_deletion. Requires user authorization for the full scope and risks. '
+      + 'Permanently deletes worktrees including local changes, untracked and ignored files; '
+      + 'removes affected Glink project/dependency records while retaining the workspaces. '
+      + 'Keeps Git branches outside deleted repository data. Revalidates identities, HEADs, '
+      + 'references and newly dirty worktrees before deleting; consumes rejected tokens too. '
+      + 'Inspect deleted, remaining, failed and recordErrors for partial success. An admitted '
+      + 'deletion continues after disconnect. Verify disk/workspace state after interruption '
+      + 'and never automatically retry deletion or replay a token.',
+    access: ToolAccess.write,
+    inputSchema: z.strictObject({ token: identifier }),
+  },
 } satisfies Record<GlinkToolName, ToolDefinition>;
 
 export type ToolInput<Name extends GlinkToolName> = z.output<
@@ -202,6 +231,8 @@ export interface ToolResults {
   [GlinkToolName.syncWorkspace]: WorkspaceDocument;
   [GlinkToolName.planWorkspaceWorktreeDeletion]: WorkspaceWorktreeDeletionPlan;
   [GlinkToolName.executeWorkspaceWorktreeDeletion]: WorktreeDeletionResult;
+  [GlinkToolName.planWorktreeDeletion]: WorktreeDeletionReviewPlan;
+  [GlinkToolName.executeWorktreeDeletion]: WorktreeDeletionResult;
 }
 
 export interface ToolErrorResponse {

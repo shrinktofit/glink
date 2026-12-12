@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { toolsPath } from '@glink/protocol/tools';
 import {
   PreflightState,
   type WorkspaceWorktreeDeletionPlan,
+  type WorktreeDeletionReviewPlan,
   type WorktreeDeletionPlan,
   type WorktreeDeletionResult,
 } from '@glink/protocol/git';
@@ -314,6 +315,278 @@ describe('Glink workspace tool API against temporary Git repositories', () => {
     expect(await git(path, 'diff', '--cached', '--name-only')).toBe('');
     expect(await readFile(join(path, 'file.txt'), 'utf8')).toBe('local edits');
   }, 20000);
+
+  it('deletes an unregistered linked worktree by path and keeps its branch', async () => {
+    /// @case A linked checkout has never been added to any Glink workspace.
+    /// @expect Preflight is read-only, needs no workspace IDs, reports retained refs and
+    /// execution deletes only that checkout with a single-use token, preserving its branch.
+    const main = await repository('main');
+    const linked = join(directory, 'linked');
+    await git(main, 'worktree', 'add', '-b', 'topic', linked);
+    const plan = await call<WorktreeDeletionReviewPlan>(
+      'plan_worktree_deletion', { worktreePath: linked },
+    );
+    expect(plan.token).toBeTruthy();
+    expect(plan.candidates).toHaveLength(1);
+    expect(plan.candidates[0].references).toEqual([]);
+    expect(plan.candidates[0].checks).toMatchObject({
+      references: { state: PreflightState.ok },
+      changes: { state: PreflightState.ok },
+      merge: { state: PreflightState.note },
+    });
+    expect(plan.candidates[0].checks.merge.detail).toContain('refs/heads/topic');
+    expect(await call('list_workspaces')).toEqual({ workspaces: [] });
+    expect(await readFile(join(linked, 'file.txt'), 'utf8')).toBe('base');
+    const result = await call<WorktreeDeletionResult>('execute_worktree_deletion', {
+      token: plan.token,
+    });
+    expect(result.deleted.map((path) => path.replaceAll('\\', '/')))
+      .toEqual([linked.replaceAll('\\', '/')]);
+    expect(result.remaining).toEqual([]);
+    expect(result.recordErrors).toEqual([]);
+    expect(await git(main, 'rev-parse', 'refs/heads/topic'))
+      .toBe(await git(main, 'rev-parse', 'HEAD'));
+    await expect(readdir(linked)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await requestTool('execute_worktree_deletion', { token: plan.token })).status)
+      .toBe(409);
+  }, 30000);
+
+  it.each(['HEAD', 'dirty files', 'workspace references'])(
+    'revalidates %s for an unregistered path deletion', async (change) => {
+      /// @case After path preflight an unmanaged worktree gains a commit, edits or a Glink
+      /// reference.
+      /// @expect Consume the stale token and reject deletion while preserving all checkout files.
+      const main = await repository('main');
+      const linked = join(directory, 'linked');
+      await git(main, 'worktree', 'add', '-b', 'topic', linked);
+      const plan = await call<WorktreeDeletionReviewPlan>(
+        'plan_worktree_deletion', { worktreePath: linked },
+      );
+      if (change === 'HEAD') {
+        await git(linked, 'commit', '--allow-empty', '-m', 'New commit');
+      } else if (change === 'dirty files') {
+        await writeFile(join(linked, 'untracked.txt'), 'new edits');
+      } else {
+        await call('create_workspace', { name: 'New reference', worktreePaths: [linked] });
+      }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect((await requestTool('execute_worktree_deletion', { token: plan.token })).status)
+          .toBe(409);
+      }
+      expect(await readFile(join(linked, 'file.txt'), 'utf8')).toBe('base');
+      if (change === 'dirty files') {
+        expect(await readFile(join(linked, 'untracked.txt'), 'utf8')).toBe('new edits');
+      }
+    }, 30000,
+  );
+
+  it('reviews all Glink references and cleans their records when deleting by path', async () => {
+    /// @case Two Glink workspaces reference the checkout selected by absolute path.
+    /// @expect Warn about both references; remove their projects only after execution,
+    /// preserving both workspaces and the repository branch.
+    const main = await repository('main');
+    const linked = join(directory, 'linked');
+    await git(main, 'worktree', 'add', '-b', 'topic', linked);
+    const workspaces = await Promise.all(['First', 'Second'].map((name) =>
+      call('create_workspace', { name, worktreePaths: [linked] })));
+    const plan = await call<WorktreeDeletionReviewPlan>(
+      'plan_worktree_deletion', { worktreePath: linked },
+    );
+    expect(plan.candidates[0].references).toHaveLength(2);
+    expect(plan.candidates[0].checks.references.state).toBe(PreflightState.warn);
+    for (const workspace of workspaces) {
+      expect(plan.candidates[0].checks.references.detail).toContain(workspace.name);
+      expect((await call('get_workspace', { workspaceId: workspace.id })).projects).toHaveLength(1);
+    }
+    const result = await call<WorktreeDeletionResult>('execute_worktree_deletion', {
+      token: plan.token,
+    });
+    expect(result.failed).toBeUndefined();
+    expect(result.recordErrors).toEqual([]);
+    for (const workspace of workspaces) {
+      expect((await call('get_workspace', { workspaceId: workspace.id })).projects).toEqual([]);
+    }
+  }, 30000);
+
+  it('rejects invalid path roots and protected worktree topology', async () => {
+    /// @case Select a relative path, ordinary directory, junction, non-root path, main checkout
+    /// with a linked consumer, or a locked worktree.
+    /// @expect Refuse every plan without deleting files or changing worktree registrations.
+    const main = await repository('main');
+    const linked = join(directory, 'linked');
+    await git(main, 'worktree', 'add', '-b', 'topic', linked);
+    const ordinary = join(directory, 'ordinary');
+    await mkdir(ordinary);
+    const alias = join(directory, 'alias');
+    await symlink(linked, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    for (const worktreePath of [
+      'linked',
+      ordinary,
+      alias,
+      join(linked, 'folder'),
+      main,
+    ]) {
+      expect((await requestTool('plan_worktree_deletion', { worktreePath })).status).toBe(409);
+    }
+    await git(main, 'worktree', 'lock', linked);
+    expect((await requestTool('plan_worktree_deletion', { worktreePath: linked })).status)
+      .toBe(409);
+    await git(main, 'worktree', 'unlock', linked);
+    expect(await readFile(join(main, 'file.txt'), 'utf8')).toBe('base');
+    expect(await readFile(join(linked, 'file.txt'), 'utf8')).toBe('base');
+    expect(await git(main, 'worktree', 'list', '--porcelain'))
+      .toContain(linked.replaceAll('\\', '/'));
+  }, 30000);
+
+  it('binds path execution tokens and blocks dependencies from outside the deletion scope',
+    async () => {
+      /// @case Use UI/workspace tokens for path execution or a path token for workspace execution;
+      /// then plan a referenced path with a surviving project depending on it.
+      /// @expect None of these requests can delete files or remove Glink project records.
+      const main = await repository('main');
+      const linked = join(directory, 'linked');
+      await git(main, 'worktree', 'add', '-b', 'topic', linked);
+      const plan = await call<WorktreeDeletionReviewPlan>('plan_worktree_deletion', {
+        worktreePath: linked,
+      });
+      const response = await fetch(`${origin}/api/worktree-deletion/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ worktreePath: linked }),
+      });
+      expect(response.status).toBe(200);
+      const uiPlan = await response.json() as WorktreeDeletionPlan;
+      const other = await repository('other');
+      const workspace = await call('create_workspace', {
+        name: 'Dependent',
+        worktreePaths: [linked, other],
+        dependencies: [{ fromPath: other, toPath: linked }],
+      });
+      const workspacePlan = await call<WorkspaceWorktreeDeletionPlan>(
+        'plan_workspace_worktree_deletion', {
+          workspaceId: workspace.id,
+          projectIds: [workspace.projects.find((project) => project.name === 'linked')!.id],
+        },
+      );
+      expect(workspacePlan.token).toBeTruthy();
+      for (const token of [uiPlan.token, workspacePlan.token]) {
+        expect((await requestTool('execute_worktree_deletion', { token })).status).toBe(409);
+      }
+      expect((await requestTool('execute_workspace_worktree_deletion', { token: plan.token }))
+        .status).toBe(409);
+      const blocked = await requestTool('plan_worktree_deletion', { worktreePath: linked });
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({ error: expect.stringContaining('仍依赖') });
+      expect(await readFile(join(linked, 'file.txt'), 'utf8')).toBe('base');
+      expect((await call('get_workspace', { workspaceId: workspace.id })).projects).toHaveLength(2);
+    },
+    30000,
+  );
+
+  it('warns about unretained detached commits without inventing a baseline', async () => {
+    /// @case An unmanaged detached checkout has a unique commit with no surviving branch/tag.
+    /// @expect Keep the commit warning explicit and do not infer main/master as its baseline.
+    const main = await repository('main');
+    const linked = join(directory, 'linked');
+    await git(main, 'worktree', 'add', '--detach', linked);
+    await git(linked, 'commit', '--allow-empty', '-m', 'Unretained');
+    const plan = await call<WorktreeDeletionReviewPlan>('plan_worktree_deletion', {
+      worktreePath: linked,
+    });
+    expect(plan.token).toBeTruthy();
+    expect(plan.candidates[0].checks.merge.state).toBe(PreflightState.warn);
+    expect(plan.candidates[0].merge?.baseline).toBeUndefined();
+    expect(plan.candidates[0].worktrees[0].survivingRefs).toEqual([]);
+    expect(await readFile(join(linked, 'file.txt'), 'utf8')).toBe('base');
+  }, 30000);
+
+  it('reviews recursive unmanaged submodules and independent repository data loss', async () => {
+    /// @case An unmanaged main repository contains an initialized submodule with local edits.
+    /// @expect Include both targets and their risks; delete only this reviewed closure while
+    /// preserving the separate submodule source repository and without registering a workspace.
+    const source = await repository('source');
+    const parent = await repository('parent');
+    await git(parent, '-c', 'protocol.file.allow=always', 'submodule', 'add', source, 'child');
+    await git(parent, 'commit', '-am', 'Add child');
+    await writeFile(join(parent, 'child', 'file.txt'), 'child edits');
+    const plan = await call<WorktreeDeletionReviewPlan>('plan_worktree_deletion', {
+      worktreePath: parent,
+    });
+    expect(plan.token).toBeTruthy();
+    expect(plan.candidates).toHaveLength(2);
+    const root = plan.candidates.find((candidate) =>
+      candidate.path.replaceAll('\\', '/') === parent.replaceAll('\\', '/'))!;
+    const child = plan.candidates.find((candidate) => candidate !== root)!;
+    expect(root.checks.repository?.state).toBe(PreflightState.warn);
+    expect(root.checks.merge.state).toBe(PreflightState.warn);
+    expect(child.checks.changes.state).toBe(PreflightState.warn);
+    expect(child.checks.repository).toBeUndefined();
+    expect(await call('list_workspaces')).toEqual({ workspaces: [] });
+    const result = await call<WorktreeDeletionResult>('execute_worktree_deletion', {
+      token: plan.token,
+    });
+    expect(result.deleted).toHaveLength(2);
+    expect(result.remaining).toEqual([]);
+    expect(result.failed).toBeUndefined();
+    await expect(readdir(parent)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(source, 'file.txt'), 'utf8')).toBe('base');
+  }, 30000);
+
+  it.skipIf(process.platform !== 'win32')('recovers an unmanaged partial deletion after restart',
+    async () => {
+      /// @case A process holds an unmanaged checkout's directory during deletion; Glink restarts
+      /// after Git removes its contents and registration but leaves the occupied directory.
+      /// @expect Reject new residue contents, then use a fresh path plan to finish cleanup after
+      /// release, without adopting the worktree or deleting its branch.
+      const main = await repository('main');
+      const linked = join(directory, 'linked');
+      await git(main, 'worktree', 'add', '-b', 'topic', linked);
+      const holder = spawn(process.execPath, ['-e',
+        'process.stdin.resume(); process.stdout.write(\'ready\');',
+      ], { cwd: linked, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      try {
+        await once(holder.stdout, 'data');
+        const plan = await call<WorktreeDeletionReviewPlan>('plan_worktree_deletion', {
+          worktreePath: linked,
+        });
+        const result = await call<WorktreeDeletionResult>('execute_worktree_deletion', {
+          token: plan.token,
+        });
+        expect(result.failed?.partial).toBe(true);
+        expect(result.remaining.map((path) => path.replaceAll('\\', '/')))
+          .toEqual([linked.replaceAll('\\', '/')]);
+        expect(await readdir(linked)).toEqual([]);
+        await new Promise<void>((fulfill, reject) => server.close((error) =>
+          error ? reject(error) : fulfill()));
+        hosting.close();
+        await start();
+        await writeFile(join(linked, 'new.txt'), 'created after deletion');
+        const blocked = await requestTool('plan_worktree_deletion', { worktreePath: linked });
+        expect(blocked.status).toBe(409);
+        expect(await readFile(join(linked, 'new.txt'), 'utf8')).toBe('created after deletion');
+        await rm(join(linked, 'new.txt'));
+        const resumed = await call<WorktreeDeletionReviewPlan>('plan_worktree_deletion', {
+          worktreePath: linked,
+        });
+        holder.stdin.end();
+        await once(holder, 'close');
+        const cleaned = await call<WorktreeDeletionResult>('execute_worktree_deletion', {
+          token: resumed.token,
+        });
+        expect(cleaned.failed).toBeUndefined();
+        expect(cleaned.remaining).toEqual([]);
+        await expect(readdir(linked)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await git(main, 'show-ref', '--verify', 'refs/heads/topic')).toBeTruthy();
+        expect(await call('list_workspaces')).toEqual({ workspaces: [] });
+      } finally {
+        if (holder.exitCode === null && holder.signalCode === null) {
+          holder.stdin.end();
+          await once(holder, 'close');
+        }
+      }
+    },
+    30000,
+  );
 
   it('plans scoped worktree deletion and keeps the workspace after executing once',
     async () => {

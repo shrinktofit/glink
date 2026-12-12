@@ -12,7 +12,7 @@ import {
   WorktreeDeletionState,
   CommitMergeStatus,
   type CommitMergeResult,
-  type WorkspaceWorktreeDeletionCandidate,
+  type WorktreeDeletionCandidate,
   type WorktreeDeletionProgress,
   type WorktreeDeletionResult,
 } from '@glink/protocol/git';
@@ -27,7 +27,7 @@ import { WorkspaceService } from '../src/workspace/workspace-service.ts';
 enableAutoUnmount(afterEach);
 beforeEach(() => localStorage.clear());
 
-function candidate(name: string): WorkspaceWorktreeDeletionCandidate {
+function candidate(name: string): WorktreeDeletionCandidate {
   const path = `C:/temporary/${name}`;
   return {
     path,

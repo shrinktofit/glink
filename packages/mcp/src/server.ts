@@ -8,11 +8,11 @@ import {
   type ToolErrorResponse,
   type ToolResults,
 } from '@glink/protocol/tools';
-import { WorkspaceWorktreeDeletion } from './workspace-worktree-deletion.ts';
+import { WorktreeDeletion } from './worktree-deletion.ts';
 
 /** Registers the local tool catalog without contacting or starting the backend. */
 export function createGlinkMcpServer(backendUrl: URL) {
-  const deletion = new WorkspaceWorktreeDeletion(backendUrl);
+  const deletion = new WorktreeDeletion(backendUrl);
   const server = new McpServer(
     {
       name: 'glink',
@@ -46,9 +46,29 @@ export function createGlinkMcpServer(backendUrl: URL) {
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, (input, context) => deletion.delete(input, context, server.server.getClientCapabilities()));
 
+  server.registerTool('delete_worktree', {
+    description: 'Permanently delete a Git worktree by its absolute root worktreePath, including '
+      + 'worktrees not registered in Glink. Does not require workspace IDs or register the path. '
+      + 'Internally preflights the entire expanded scope, including nested registered worktrees '
+      + 'and submodules. Ordinary directories, links, locked worktrees, main repositories with '
+      + 'other worktrees and dependencies from outside the scope block deletion. '
+      + 'Local changes, unretained commits, repository data loss and affected Glink records '
+      + 'require user confirmation through MCP form elicitation. The entire directory, including '
+      + 'untracked and ignored files, is deleted. If forms are unsupported, ask the user to handle '
+      + 'deletion themselves. Decline or cancellation stops the operation. Revalidates before '
+      + 'deleting; removes affected project/dependency records, keeps Glink workspaces and Git '
+      + 'branches outside deleted repository data. Inspect deleted, remaining, failed and '
+      + 'recordErrors for partial success. An admitted deletion continues after disconnect; '
+      + 'verify disk and workspace state after interruption and never automatically retry.',
+    inputSchema: workspaceTools[GlinkToolName.planWorktreeDeletion].inputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  }, (input, context) => deletion.delete(input, context, server.server.getClientCapabilities()));
+
   for (const [name, definition] of Object.entries<ToolDefinition>(workspaceTools)) {
     if (name === GlinkToolName.planWorkspaceWorktreeDeletion
-      || name === GlinkToolName.executeWorkspaceWorktreeDeletion) {
+      || name === GlinkToolName.executeWorkspaceWorktreeDeletion
+      || name === GlinkToolName.planWorktreeDeletion
+      || name === GlinkToolName.executeWorktreeDeletion) {
       continue;
     }
     const endpoint = new URL(`${toolsPath}/${name}`, backendUrl);
