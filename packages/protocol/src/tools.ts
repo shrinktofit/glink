@@ -8,12 +8,14 @@ import type {
 import {
   type WorkspaceDocument,
   type WorkspaceSummary,
+  type WorktreeMembership,
 } from './workspace.js';
 
 export const toolsPath = '/api/tools';
 
 export enum GlinkToolName {
   listWorkspaces = 'list_workspaces',
+  findWorkspacesByWorktree = 'find_workspaces_by_worktree',
   getWorkspace = 'get_workspace',
   createWorkspace = 'create_workspace',
   removeWorkspace = 'remove_workspace',
@@ -62,6 +64,15 @@ export const workspaceTools = {
     inputSchema: z.strictObject({}),
   },
 
+  [GlinkToolName.findWorkspacesByWorktree]: {
+    description: 'Find every saved Glink workspace and project for one absolute worktree root. '
+      + 'Returns matches with workspaceId, workspaceName, projectId, projectName and worktreePath. '
+      + 'Existing aliases match the real root. Does not match by containment or shared Git '
+      + 'repository. Read-only, without synchronizing submodules or checking Git status.',
+    access: ToolAccess.read,
+    inputSchema: z.strictObject({ worktreePath: z.string().min(1) }),
+  },
+
   [GlinkToolName.getWorkspace]: {
     description: 'Read saved projects, paths, pinned baselines (commit and optional source ref), '
       + 'associations, Settled states '
@@ -73,7 +84,8 @@ export const workspaceTools = {
 
   [GlinkToolName.createWorkspace]: {
     description: 'Create a Glink workspace from existing worktrees. Automatically includes '
-      + 'their submodules. Does not create Git worktrees or branches.',
+      + 'their submodules without following directory symlinks or junctions. '
+      + 'Does not create Git worktrees or branches.',
     access: ToolAccess.write,
     inputSchema: z.strictObject({
       name: z.string().trim().min(1),
@@ -95,7 +107,8 @@ export const workspaceTools = {
   },
 
   [GlinkToolName.addProject]: {
-    description: 'Add an existing worktree to a workspace, including its submodules. '
+    description: 'Add an existing worktree to a workspace. Automatic submodule discovery '
+      + 'skips directory symlinks and junctions. Add shared targets explicitly if needed. '
       + 'Optional parentId establishes a manual dependency from that project to the added project.',
     access: ToolAccess.write,
     inputSchema: z.strictObject({
@@ -145,7 +158,8 @@ export const workspaceTools = {
 
   [GlinkToolName.syncWorkspace]: {
     description: 'Discover and persist automatic submodule projects and dependency edges '
-      + 'in a workspace. Does not checkout, stage, commit, clean or delete worktrees.',
+      + 'in a workspace. Skips directory symlinks and junctions, retaining existing projects. '
+      + 'Does not checkout, stage, commit, clean or delete worktrees.',
     access: ToolAccess.write,
     inputSchema: z.strictObject(workspaceId),
   },
@@ -218,6 +232,9 @@ export type ToolInput<Name extends GlinkToolName> = z.output<
 export interface ToolResults {
   [GlinkToolName.listWorkspaces]: {
     workspaces: WorkspaceSummary[];
+  };
+  [GlinkToolName.findWorkspacesByWorktree]: {
+    matches: WorktreeMembership[];
   };
   [GlinkToolName.getWorkspace]: WorkspaceDocument;
   [GlinkToolName.createWorkspace]: WorkspaceDocument;

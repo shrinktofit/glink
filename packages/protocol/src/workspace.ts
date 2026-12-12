@@ -70,6 +70,14 @@ export interface WorkspaceSummary {
   updatedAt: string;
 }
 
+export interface WorktreeMembership {
+  workspaceId: string;
+  workspaceName: string;
+  projectId: string;
+  projectName: string;
+  worktreePath: string;
+}
+
 export interface GlinkState {
   version: 1;
   workspaces: WorkspaceSummary[];

@@ -200,6 +200,7 @@ describe('Glink MCP process with an independently started backend', () => {
       'create_workspace',
       'delete_workspace_worktrees',
       'delete_worktree',
+      'find_workspaces_by_worktree',
       'get_workspace',
       'list_workspaces',
       'remove_project',
@@ -208,7 +209,11 @@ describe('Glink MCP process with an independently started backend', () => {
       'update_project',
     ]);
     expect(tools.filter((tool) => tool.annotations?.readOnlyHint)
-      .map((tool) => tool.name).sort()).toEqual(['get_workspace', 'list_workspaces']);
+      .map((tool) => tool.name).sort()).toEqual([
+      'find_workspaces_by_worktree',
+      'get_workspace',
+      'list_workspaces',
+    ]);
     expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).isError).toBe(true);
     await startBackend();
     expect((await client.callTool({ name: 'list_workspaces', arguments: {} })).structuredContent)
@@ -220,6 +225,29 @@ describe('Glink MCP process with an independently started backend', () => {
       .toEqual({ workspaces: [] });
     expect(transport.pid).toBe(processId);
     expect(requests).toEqual(['list_workspaces', 'list_workspaces']);
+  });
+
+  it('queries worktree membership without selecting a workspace for the caller', async () => {
+    /// @case The same worktree is registered in multiple workspaces.
+    /// @expect Forward the path once and preserve all matches without additional requests.
+    const matches = ['first', 'second'].map((id) => ({
+      workspaceId: id,
+      workspaceName: id,
+      projectId: `${id}-project`,
+      projectName: 'project',
+      worktreePath: pathSelection.worktreePath,
+    }));
+    respond = (_name, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ matches }));
+    };
+    await startBackend();
+    await connect();
+    const name = 'find_workspaces_by_worktree';
+    const result = await client.callTool({ name, arguments: pathSelection });
+    expect(result.structuredContent).toEqual({ matches });
+    expect(inputs).toEqual([pathSelection]);
+    expect(requests).toEqual([name]);
   });
 
   it('deletes an unmanaged worktree by path without accepting confirmation bypasses', async () => {

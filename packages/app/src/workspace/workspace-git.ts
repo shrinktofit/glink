@@ -1,5 +1,5 @@
 import { lstat, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { GitRevisionKind, type GitCommit } from '@glink/protocol/git';
 import type {
   WorkspaceProject,
@@ -8,7 +8,9 @@ import type {
 import { readWorktreeStatus } from '../git/worktree.ts';
 import { runGit } from '../git/run-git.ts';
 import { readSubmodulePaths } from '../git/read-changes.ts';
+import { crossesDirectoryLink } from '../git/submodule-path.ts';
 import { readReferenceCommit } from './project-references.ts';
+import { WorkspaceError } from './workspace-error.ts';
 
 export async function hasWorktree(path: string) {
   try {
@@ -22,15 +24,38 @@ export async function hasWorktree(path: string) {
   }
 }
 
-function parseIndexSubmodules(index: string) {
+/** A saved checkout may have been replaced by a link since registration. */
+export async function hasRegisteredWorktree(project: WorkspaceProject) {
+  const path = project.worktreePath;
+  return await hasWorktree(path) && relative(path, await realpath(path)) === '';
+}
+
+export async function requireRegisteredWorktree(project: WorkspaceProject) {
+  if (!await hasRegisteredWorktree(project)) {
+    throw new WorkspaceError('工作树不可用、尚未初始化或路径已变为链接。', 409);
+  }
+}
+
+async function discoverSubmodules(root: string, index: string) {
   const submodules: Array<{ path: string; sha: string }> = [];
   for (const entry of index.split('\0')) {
     const match = /^160000 ([a-f0-9]+) 0\t(.*)$/s.exec(entry);
-    if (match) {
+    if (match && !await crossesDirectoryLink(root, match[2])) {
       submodules.push({ path: match[2], sha: match[1] });
     }
   }
   return submodules;
+}
+
+/** Workspace refresh compares these paths with automatic project connections. */
+export async function workspaceSubmodulePaths(root: string, paths: readonly string[]) {
+  const discovered: string[] = [];
+  for (const path of paths) {
+    if (!await crossesDirectoryLink(root, path)) {
+      discovered.push(path);
+    }
+  }
+  return discovered;
 }
 
 export async function inspectWorktree(path: string) {
@@ -62,16 +87,14 @@ export async function inspectWorktree(path: string) {
     path: canonical,
     head: head.trim() || undefined,
     branch: branch.trim() || undefined,
-    submodules: parseIndexSubmodules(index),
+    submodules: await discoverSubmodules(canonical, index),
   };
 }
 
 export async function readProjectStatus(
   project: WorkspaceProject, signal?: AbortSignal,
 ): Promise<WorkspaceProjectStatus> {
-  if (!(await hasWorktree(project.worktreePath))) {
-    throw new Error('Worktree is unavailable or not initialized.');
-  }
+  await requireRegisteredWorktree(project);
   const [status, submodulePaths] = await Promise.all([
     readWorktreeStatus(project.worktreePath, signal),
     readSubmodulePaths(project.worktreePath, signal),
@@ -116,13 +139,14 @@ export async function readProjectStatus(
     baseAmendBlockedReason,
     bindingMismatch,
     amendBlockedReason: baseAmendBlockedReason ?? status.amendBlockedReason,
-    submodulePaths,
+    submodulePaths: await workspaceSubmodulePaths(project.worktreePath, submodulePaths),
   };
 }
 
 export async function readProjectCommits(
   project: WorkspaceProject, signal?: AbortSignal,
 ): Promise<GitCommit[]> {
+  await requireRegisteredWorktree(project);
   const output = await runGit(project.worktreePath, [
     'log',
     '--ignore-missing',

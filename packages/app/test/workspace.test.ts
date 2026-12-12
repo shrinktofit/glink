@@ -2347,6 +2347,172 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
       kind: WorkspaceConnectionKind.submodule });
   }, 60000);
 
+  it('keeps linked directories out of workspace membership while reporting Git changes',
+    async () => {
+      /// @case A gitlink points through a junction or symlink to another checkout. Register its
+      /// parent, refresh, then edit the shared checkout and register it explicitly.
+      /// @expect Only the parent is discovered or considered for deletion. Git still shows the
+      /// dirty pointer, and explicit membership and a manual dependency survive later refreshes.
+      const parent = await repository('parent');
+      const shared = await repository('shared');
+      const sha = await git(shared, 'rev-parse', 'HEAD');
+      await git(parent, 'update-index', '--add', '--cacheinfo', `160000,${sha},deps/lib`);
+      await writeFile(join(parent, '.gitmodules'),
+        '[submodule "deps/lib"]\n\tpath = deps/lib\n\turl = ../shared\n');
+      await git(parent, 'add', '.gitmodules');
+      await git(parent, 'commit', '-m', 'Register dependency');
+      await git(parent, 'config', 'submodule.deps/lib.url', shared);
+      await mkdir(join(parent, 'deps'));
+      const kind = process.platform === 'win32' ? 'junction' : 'dir';
+      await symlink(shared, join(parent, 'deps/lib'), kind);
+
+      const workspace = await create([parent]);
+      expect(workspace.projects.map((project) => project.name)).toEqual(['parent']);
+      expect(workspace.connections).toEqual([]);
+      const route = `workspaces/${workspace.id}`;
+      expect(await request(route)).toEqual(workspace);
+      const inspection = await request<WorkspaceWorktreeDeletionInspection>(
+        `${route}/worktree-deletion`,
+      );
+      expect(inspection.candidates.map((candidate) => candidate.path))
+        .toEqual([workspace.projects[0].worktreePath]);
+      expect(inspection.candidates[0].error).toBeUndefined();
+      expect(inspection.candidates[0].worktrees).toHaveLength(1);
+
+      await writeFile(join(shared, 'file.txt'), 'shared edit\n');
+      const [state] = await request<WorkspaceProjectStatus[]>(`${route}/status`);
+      expect(state.error).toBeUndefined();
+      expect(state.submodulePaths).toEqual([]);
+      expect(state.unstaged.map((file) => file.path)).toContain('deps/lib');
+      const explicit = await request<WorkspaceDocument>(`${route}/projects`, 'POST', {
+        worktreePath: shared,
+        parentId: workspace.projects[0].id,
+      });
+      expect(explicit.projects.map((project) => project.name)).toEqual(['parent', 'shared']);
+      expect(explicit.connections).toEqual([{
+        from: workspace.projects[0].id,
+        to: explicit.projects[1].id,
+        kind: WorkspaceConnectionKind.manual,
+      }]);
+      expect(await request(route)).toEqual(explicit);
+    },
+    60000,
+  );
+
+  it('skips linked path components on add and sync but discovers real Git worktrees', async () => {
+    /// @case A parent has one gitlink below a linked directory, one dangling directory link,
+    /// and one real linked Git worktree with a .git file. Change index membership afterward.
+    /// @expect Only the real checkout is registered. Workspace status and index responses agree
+    /// with the saved graph, including after a new real child is synchronized.
+    const workspace = await create([]);
+    const parent = await repository('parent');
+    const external = join(directory, 'external');
+    await mkdir(external);
+    const shared = await repository('external/shared');
+    const sha = await git(shared, 'rev-parse', 'HEAD');
+    for (const path of ['deps/shared', 'missing', 'private']) {
+      await git(parent, 'update-index', '--add', '--cacheinfo', `160000,${sha},${path}`);
+    }
+    await git(parent, 'commit', '-m', 'Register dependencies');
+    const kind = process.platform === 'win32' ? 'junction' : 'dir';
+    await symlink(external, join(parent, 'deps'), kind);
+    await symlink(join(directory, 'missing-target'), join(parent, 'missing'), kind);
+    await git(shared, 'worktree', 'add', '--detach', join(parent, 'private'));
+    const route = `workspaces/${workspace.id}`;
+    const added = await request<WorkspaceDocument>(`${route}/projects`, 'POST', {
+      worktreePath: parent,
+    });
+    expect(added.projects.map((project) => project.name)).toEqual(['parent', 'private']);
+    expect(added.connections.map((edge) => edge.kind)).toEqual([WorkspaceConnectionKind.submodule]);
+    const projectId = added.projects[0].id;
+    await git(shared, 'worktree', 'add', '--detach', join(parent, 'new-child'));
+    await git(parent, 'update-index', '--add', '--cacheinfo', `160000,${sha},new-child`);
+    const refreshed = await request<WorkspaceDocument>(route);
+    expect(refreshed.projects.map((project) => project.name))
+      .toEqual(['parent', 'private', 'new-child']);
+    const state = await request<WorkspaceProjectStatus>(`${route}/index`, 'POST', {
+      projectId,
+      action: 'unstage',
+      path: 'new-child',
+    });
+    expect(state.submodulePaths).toEqual(['private']);
+  }, 60000);
+
+  it('does not follow a saved submodule path that later becomes a link', async () => {
+    /// @case A previously uninitialized submodule now points through a directory link to a
+    /// shared checkout with another nested checkout.
+    /// @expect Drop the inferred edge, block index edits through the saved path and never
+    /// import the nested checkout. Parent removal requires unregistering the stale project.
+    const parent = await repository('parent');
+    const external = join(directory, 'external');
+    await mkdir(external);
+    const shared = await repository('external/lib');
+    const nested = await repository('external/lib/nested');
+    const childSha = await git(nested, 'rev-parse', 'HEAD');
+    await git(shared, 'update-index', '--add', '--cacheinfo', `160000,${childSha},nested`);
+    const sha = await git(shared, 'rev-parse', 'HEAD');
+    await git(parent, 'update-index', '--add', '--cacheinfo', `160000,${sha},deps/lib`);
+    const workspace = await create([parent]);
+    expect(workspace.projects).toHaveLength(2);
+    expect(workspace.connections).toHaveLength(1);
+    const kind = process.platform === 'win32' ? 'junction' : 'dir';
+    await symlink(external, join(parent, 'deps'), kind);
+    const route = `workspaces/${workspace.id}`;
+    const synced = await request<WorkspaceDocument>(route);
+    expect(synced.projects).toEqual(workspace.projects);
+    expect(synced.connections).toEqual([]);
+    const projectId = workspace.projects[1].id;
+    const statuses = await request<WorkspaceProjectStatus[]>(`${route}/status`);
+    expect(statuses.find((state) => state.projectId === projectId)?.error).toBeTruthy();
+    await writeFile(join(shared, 'file.txt'), 'shared edit\n');
+    const history = await request<{ errors: Array<{ projectId: string }> }>(
+      `${route}/commits?projectId=${projectId}`,
+    );
+    expect(history.errors.map((error) => error.projectId)).toEqual([projectId]);
+    await request(`${route}/diff?projectId=${projectId}&path=file.txt`, 'GET', undefined, 409);
+    await request(`${route}/projects/${projectId}/references`, 'GET', undefined, 409);
+    await request(`${route}/index`, 'POST', {
+      projectId,
+      action: 'stage',
+      path: 'file.txt',
+    }, 409);
+    expect(await git(shared, 'diff', '--cached', '--name-only', '--', 'file.txt')).toBe('');
+    await request('worktree-deletion/plan', 'POST', { worktreePath: parent }, 409);
+    await request(`${route}/projects/${projectId}`, 'DELETE');
+    const plan = await request<WorktreeDeletionPlan>('worktree-deletion/plan', 'POST', {
+      worktreePath: parent,
+    });
+    expect(plan.worktrees.map((target) => target.path)).toEqual([parent]);
+  }, 60000);
+
+  it('drops stale automatic link edges without removing existing registrations', async () => {
+    /// @case A legacy document already lists a shared target as a submodule project.
+    /// @expect Synchronization removes only the inferred relationship and preserves project IDs,
+    /// metadata and the shared checkout.
+    const parent = await repository('parent');
+    const shared = await repository('shared');
+    const workspace = await create([parent, shared]);
+    const sha = await git(shared, 'rev-parse', 'HEAD');
+    await git(parent, 'update-index', '--add', '--cacheinfo', `160000,${sha},lib`);
+    await symlink(shared, join(parent, 'lib'), process.platform === 'win32' ? 'junction' : 'dir');
+    const legacy = {
+      ...workspace,
+      connections: [{
+        from: workspace.projects[0].id,
+        to: workspace.projects[1].id,
+        kind: WorkspaceConnectionKind.submodule,
+      }],
+    };
+    await writeFile(join(home, 'workspaces', `${workspace.id}.glink-workspace.yaml`),
+      stringify(legacy));
+    const synced = await request<WorkspaceDocument>('tools/sync_workspace', 'POST', {
+      workspaceId: workspace.id,
+    });
+    expect(synced.projects).toEqual(workspace.projects);
+    expect(synced.connections).toEqual([]);
+    expect(await readFile(join(shared, 'file.txt'), 'utf8')).toBe('base\n');
+  }, 60000);
+
   it('commits child-first and preserves unstaged files', async () => {
     /// @case Two dependent projects have staged files; a third project has only unstaged changes.
     /// @expect Commits follow dependency order, skip no-staged projects and preserve unstaged

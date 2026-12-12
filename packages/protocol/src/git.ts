@@ -136,7 +136,10 @@ export interface ChangesSnapshot {
   head?: string;
   branch?: string;
   indexFingerprint: string;
-  /** Present when index membership may have changed; full project reads always include it. */
+  /**
+   * Full project reads include these paths, as do edits that may change index membership.
+   * Workspace responses exclude submodules reached through directory links.
+   */
   submodulePaths?: string[];
   commitBlockedReason?: string;
   amendBlockedReason?: string;

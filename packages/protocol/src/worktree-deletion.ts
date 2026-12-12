@@ -1,5 +1,6 @@
 import type { PreflightState } from './preflight.js';
 import type { CommitMergeResult } from './commit-merge.ts';
+import type { WorktreeMembership } from './workspace.ts';
 
 export const worktreeDeletionPath = '/api/worktree-deletion';
 
@@ -25,13 +26,7 @@ export interface WorktreeDeletionTarget {
   submoduleParent?: string;
 }
 
-export interface WorktreeDeletionReference {
-  workspaceId: string;
-  workspaceName: string;
-  projectId: string;
-  projectName: string;
-  worktreePath: string;
-}
+export type WorktreeDeletionReference = WorktreeMembership;
 
 export interface WorktreeDeletionPlan {
   token: string;

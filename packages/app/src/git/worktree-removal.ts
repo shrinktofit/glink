@@ -10,6 +10,7 @@ import {
 } from '@glink/protocol/git';
 import { runGit } from './run-git.ts';
 import { readSubmodulePaths } from './read-changes.ts';
+import { crossesDirectoryLink } from './submodule-path.ts';
 import { gitIndexPath } from './index-queue.ts';
 
 const {
@@ -295,8 +296,7 @@ export async function inspectRemoval(
       if (!containsPath(path, child) || child === path) {
         throw new WorktreeRemovalError(`子模块路径越界：${child}`);
       }
-      const info = await exists(child);
-      if (info?.isSymbolicLink()) {
+      if (await crossesDirectoryLink(path, sub)) {
         continue;
       }
       if (!await exists(join(child, '.git'))) {

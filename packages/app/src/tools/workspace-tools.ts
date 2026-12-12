@@ -48,6 +48,11 @@ export async function executeWorkspaceTool(
     };
   }
 
+  case GlinkToolName.findWorkspacesByWorktree: {
+    const args = parseToolInput(toolName, input);
+    return { matches: await store.findWorkspacesByWorktree(args.worktreePath, signal) };
+  }
+
   case GlinkToolName.getWorkspace: {
     const args = parseToolInput(toolName, input);
     return store.get(args.workspaceId);

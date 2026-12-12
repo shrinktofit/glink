@@ -1,6 +1,7 @@
 import type { ChangesSnapshot } from '@glink/protocol/git';
 import { GitIndexTransaction } from '../git/worktree.ts';
 import type { WorkspaceStore } from './workspace-store.ts';
+import { requireRegisteredWorktree, workspaceSubmodulePaths } from './workspace-git.ts';
 import {
   applyProjectEnablementStatus,
   readDisabledSubmodulePointers,
@@ -20,9 +21,15 @@ export async function changeWorkspaceIndex(
   return GitIndexTransaction.run(initial.worktreePath, async (index) => {
     const document = await store.get(workspaceId);
     const project = store.project(document, projectId);
+    await requireRegisteredWorktree(project);
     const blockers = await readDisabledSubmodulePointers(project,
       document.projects.filter((child) => !child.enabled));
     const state = await change(index, blockers);
+    if (state.submodulePaths) {
+      state.submodulePaths = await workspaceSubmodulePaths(
+        project.worktreePath, state.submodulePaths,
+      );
+    }
     return {
       ...applyProjectEnablementStatus(project, state, blockers),
       projectId,

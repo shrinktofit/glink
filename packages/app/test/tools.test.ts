@@ -183,6 +183,51 @@ describe('Glink workspace tool API against temporary Git repositories', () => {
     expect(synchronizedWorkspace.projects).toHaveLength(2);
   }, 20000);
 
+  it('finds every saved membership of one exact worktree without synchronizing', async () => {
+    /// @case Two workspaces share a root. Query it through an alias, a subdirectory and a
+    /// distinct linked checkout after a new submodule appears on disk.
+    /// @expect Report the two matching project identities only for that root. Leave the saved
+    /// documents untouched, reject relative paths and match missing checkouts by saved path.
+    const root = await repository('root');
+    const linked = join(directory, 'linked');
+    await git(root, 'worktree', 'add', '--detach', linked);
+    const alias = join(directory, 'alias');
+    await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const first = await call('create_workspace', { name: 'First', worktreePaths: [root] });
+    const second = await call('create_workspace', { name: 'Second', worktreePaths: [alias] });
+    const child = await repository('source');
+    await git(root, '-c', 'protocol.file.allow=always', 'submodule', 'add', child, 'child');
+    const tool = 'find_workspaces_by_worktree';
+    const expected = [first, second].map((workspace) => ({
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      projectId: workspace.projects[0].id,
+      projectName: workspace.projects[0].name,
+      worktreePath: workspace.projects[0].worktreePath,
+    }));
+    for (const worktreePath of [root, `${alias.replaceAll('\\', '/')}/`]) {
+      const result = await call<{ matches: unknown[] }>(tool, { worktreePath });
+      expect(result.matches).toHaveLength(2);
+      expect(result.matches).toEqual(expect.arrayContaining(expected));
+    }
+    for (const worktreePath of [linked, join(root, 'child'), join(root, 'missing')]) {
+      expect(await call(tool, { worktreePath })).toEqual({ matches: [] });
+    }
+    for (const input of [{}, { worktreePath: 'relative' }, { worktreePath: root, sync: true }]) {
+      expect((await requestTool(tool, input)).status).toBe(400);
+    }
+    for (const workspace of [first, second]) {
+      expect(await call('get_workspace', { workspaceId: workspace.id })).toEqual(workspace);
+    }
+    const sha = await git(child, 'rev-parse', 'HEAD');
+    await git(child, 'update-index', '--add', '--cacheinfo', `160000,${sha},pending`);
+    const third = await call('create_workspace', { name: 'Third', worktreePaths: [child] });
+    const pending = await call(tool, { worktreePath: join(child, 'pending') });
+    expect(pending).toMatchObject({
+      matches: [{ workspaceId: third.id, projectId: third.projects[1].id }],
+    });
+  }, 30000);
+
   it('shares HTTP workspace state and applies concurrent patches atomically', async () => {
     /// @case Two clients update different project fields and later remove workspace memberships.
     /// @expect Preserve untouched fields and Git data; HTTP sees the same persisted document.

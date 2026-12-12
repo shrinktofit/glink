@@ -1,7 +1,7 @@
 import { GitRevisionKind } from '@glink/protocol/git';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative } from 'node:path';
 import { parse, stringify } from 'yaml';
 import {
   WorkspaceConnectionKind,
@@ -12,9 +12,12 @@ import {
   type PatchProjectInput,
   type WorkspaceDocument,
   type WorkspaceProject,
+  type WorkspaceSummary,
+  type WorktreeMembership,
   type ProjectBaseline,
 } from '@glink/protocol/workspace';
 import {
+  hasRegisteredWorktree,
   hasWorktree,
   inspectWorktree,
 } from './workspace-git.ts';
@@ -159,14 +162,39 @@ export class WorkspaceStore {
     if (!entry) {
       throw new WorkspaceError('Workspace not found.', 404);
     }
-    const document: unknown = parse(
-      await readFile(join(this.home, 'workspaces', entry.fileName), 'utf8'),
-    );
-    validateDocument(document);
-    if (document.id !== id) {
-      throw new WorkspaceError('Workspace identity does not match state.yaml.');
+    return this._readDocument(entry);
+  }
+
+  async findWorkspacesByWorktree(worktreePath: string, signal: AbortSignal) {
+    if (!isAbsolute(worktreePath)) {
+      throw new WorkspaceError('An absolute worktree path is required.');
     }
-    return document;
+    let root: string;
+    try {
+      root = await realpath(worktreePath);
+    } catch (error: unknown) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error;
+      }
+      // An uninitialized or missing checkout can still be registered at its saved path.
+      root = worktreePath;
+    }
+    const { workspaces } = await this.catalog();
+    const matches: WorktreeMembership[] = [];
+    for (const entry of workspaces) {
+      const document = await this._readDocument(entry, signal);
+      const project = document.projects.find((item) => relative(root, item.worktreePath) === '');
+      if (project) {
+        matches.push({
+          workspaceId: document.id,
+          workspaceName: document.name,
+          projectId: project.id,
+          projectName: project.name,
+          worktreePath: project.worktreePath,
+        });
+      }
+    }
+    return matches;
   }
 
   create(input: CreateWorkspaceInput) {
@@ -222,7 +250,7 @@ export class WorkspaceStore {
       const document = await this.get(id);
       const previous = JSON.stringify([document.projects, document.connections]);
       for (const project of document.projects) {
-        if (!(await hasWorktree(project.worktreePath))) {
+        if (!(await hasRegisteredWorktree(project))) {
           continue;
         }
         const info = await inspectWorktree(project.worktreePath);
@@ -431,6 +459,18 @@ export class WorkspaceStore {
   }
 
   private _writes: Promise<void> = Promise.resolve();
+
+  private async _readDocument(entry: WorkspaceSummary, signal?: AbortSignal) {
+    const document: unknown = parse(await readFile(join(this.home, 'workspaces', entry.fileName), {
+      encoding: 'utf8',
+      signal,
+    }));
+    validateDocument(document);
+    if (document.id !== entry.id) {
+      throw new WorkspaceError('Workspace identity does not match state.yaml.');
+    }
+    return document;
+  }
 
   private async _applyProjectUpdate(
     document: WorkspaceDocument,

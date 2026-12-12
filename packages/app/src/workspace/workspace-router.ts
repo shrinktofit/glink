@@ -20,6 +20,7 @@ import { executeWorkspaceTool } from '../tools/workspace-tools.ts';
 import { WorktreeDeletionService } from './worktree-deletion-service.ts';
 import { BranchDeletionService } from './branch-deletion-service.ts';
 import { readFileDiff } from '../git/worktree.ts';
+import { requireRegisteredWorktree } from './workspace-git.ts';
 import { changeWorkspaceIndex } from './workspace-index.ts';
 import { createRequestRouter } from '../api-router.ts';
 import type { GitHostingService } from '../git/git-hosting-service.ts';
@@ -165,7 +166,9 @@ export async function createGlinkRouter(options: {
   }
 
   async function requestedProject(id: string, projectId: string) {
-    return store.project(await store.get(id), projectId);
+    const project = store.project(await store.get(id), projectId);
+    await requireRegisteredWorktree(project);
+    return project;
   }
 
   const workspaces = new Hono();
@@ -259,8 +262,7 @@ export async function createGlinkRouter(options: {
   });
 
   workspaces.get('/:id/diff', async (c) => {
-    const document = await store.get(c.req.param('id'));
-    const project = store.project(document, c.req.query('projectId') ?? '');
+    const project = await requestedProject(c.req.param('id'), c.req.query('projectId') ?? '');
     return c.json(await readFileDiff(
       project.worktreePath,
       c.req.query('path') ?? '',
