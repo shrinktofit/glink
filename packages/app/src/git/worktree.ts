@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { extname } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
 import {
   GitDiffType,
@@ -20,7 +21,7 @@ import { indexStageBlocker } from './index-stage-blocker.ts';
 import { formatIndexSelectionPatch, readIndexPatch } from './index-hunks.ts';
 import { GitDiffChangedError } from './git-diff-changed-error.ts';
 import { conflictMarkers, readConflictDiff } from './conflicts.ts';
-import { formatFileDiff, readGitFile, readWorktreeFile } from './file-content.ts';
+import { formatFileDiff, isImageDiff, readGitBlob, readWorktreeFile } from './file-content.ts';
 
 export async function readWorktreeStatus(
   repoPath: string, signal?: AbortSignal,
@@ -55,18 +56,29 @@ export async function readFileDiff(
     const conflict = await readConflictDiff(repoPath, path, signal);
     return { original: conflict.current, modified: conflict.result, conflict };
   }
-  const original = change.type !== GitDiffType.added && change.type !== GitDiffType.untracked
-    ? await readGitFile(repoPath, change.originalPath ?? path, staged ? 'HEAD' : undefined, signal)
+  const originalFile = change.type !== GitDiffType.added && change.type !== GitDiffType.untracked
+    ? {
+      path: change.originalPath ?? path,
+      mode: staged ? entry.headMode : entry.indexMode,
+      objectId: (staged ? entry.headObjectId : entry.indexObjectId)!,
+    }
     : undefined;
-  const modified = change.type === GitDiffType.deleted
-    ? undefined
-    : staged
-      ? await readGitFile(repoPath, path, undefined, signal)
-      : await readWorktreeFile(repoPath, path, signal);
+  const indexedFile = staged && change.type !== GitDiffType.deleted
+    ? { path, mode: entry.indexMode, objectId: entry.indexObjectId! }
+    : undefined;
+  const workingFile = !staged && change.type !== GitDiffType.deleted
+    ? await readWorktreeFile(repoPath, path, signal)
+    : undefined;
+  const files = [originalFile, indexedFile, workingFile].filter((file) => file !== undefined);
+  const raster = isImageDiff(files)
+    && files.some((file) => extname(file.path).toLowerCase() !== '.svg');
+  // Status identifies both blobs; their contents and the patch can be read concurrently.
+  const [original, modified, patch] = await Promise.all([
+    originalFile ? readGitBlob(repoPath, originalFile, signal) : undefined,
+    indexedFile ? readGitBlob(repoPath, indexedFile, signal) : workingFile,
+    raster ? undefined : readIndexPatch(repoPath, entry, staged, signal),
+  ]);
   const diff = formatFileDiff(repoPath, original, modified);
-  const patch = diff.image && !diff.original && !diff.modified
-    ? undefined
-    : await readIndexPatch(repoPath, entry, staged, signal);
   return {
     ...diff,
     ...(patch
@@ -122,6 +134,8 @@ async function readIndexChanges(repoPath: string, signal?: AbortSignal) {
       staged: { path, type, ...(renamed ? { originalPath: first } : {}) },
       headMode: metadata[0],
       indexMode: metadata[1],
+      headObjectId: metadata[2],
+      indexObjectId: metadata[3],
       worktreeMode: metadata[1],
       embedded: false,
     });

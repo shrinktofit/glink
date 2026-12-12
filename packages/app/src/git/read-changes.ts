@@ -19,6 +19,8 @@ export interface StatusEntry {
   unstaged?: GitFileChange;
   headMode: string;
   indexMode: string;
+  headObjectId?: string;
+  indexObjectId?: string;
   worktreeMode: string;
   embedded: boolean;
 }
@@ -140,6 +142,8 @@ export async function readStatusEntries(
     const entry: StatusEntry = {
       headMode: fields[3],
       indexMode: fields[4],
+      headObjectId: fields[6],
+      indexObjectId: fields[7],
       worktreeMode: fields[5],
       embedded: false,
     };

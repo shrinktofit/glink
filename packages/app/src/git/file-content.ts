@@ -56,15 +56,19 @@ export async function readGitFile(
   if (mode === '040000') {
     throw new Error('Select a file, not a directory.');
   }
-  const bytes = mode === '160000'
-    ? Buffer.from(`Subproject commit ${objectId}\n`)
-    : await runGit(repoPath, ['cat-file', 'blob', objectId], { signal, encoding: 'buffer' });
-  return {
-    path,
-    bytes,
-    mode,
-    objectId,
-  };
+  return readGitBlob(repoPath, { path, mode, objectId }, signal);
+}
+
+/** Read the immutable object already identified by status or tree/index metadata. */
+export async function readGitBlob(
+  repoPath: string,
+  file: { path: string; mode: string; objectId: string },
+  signal?: AbortSignal,
+): Promise<GitFileContent> {
+  const bytes = file.mode === '160000'
+    ? Buffer.from(`Subproject commit ${file.objectId}\n`)
+    : await runGit(repoPath, ['cat-file', 'blob', file.objectId], { signal, encoding: 'buffer' });
+  return { ...file, bytes };
 }
 
 export async function readWorktreeFile(
@@ -91,13 +95,16 @@ export async function readWorktreeFile(
   return { path, mode: '100644', bytes: await readFile(absolute, { signal }) };
 }
 
+export function isImageDiff(files: ReadonlyArray<{ path: string; mode: string }>) {
+  return files.length > 0 && files.every((file) =>
+    file.mode.startsWith('100') && imageTypes.has(extname(file.path).toLowerCase()));
+}
+
 export function formatFileDiff(
   repoPath: string, original?: GitFileContent, modified?: GitFileContent,
 ): FileDiffResponse {
   const files = [original, modified].filter((file) => file !== undefined);
-  const images = files.length > 0 && files.every((file) =>
-    file.mode.startsWith('100') && imageTypes.has(extname(file.path).toLowerCase()));
-  if (images) {
+  if (isImageDiff(files)) {
     function image(file?: GitFileContent): GitImageResource | undefined {
       if (!file) {
         return undefined;
