@@ -9,7 +9,7 @@ import { readWorktreeStatus } from '../git/worktree.ts';
 import { runGit } from '../git/run-git.ts';
 import { readSubmodulePaths } from '../git/read-changes.ts';
 import { crossesDirectoryLink } from '../git/submodule-path.ts';
-import { readReferenceCommit } from './project-references.ts';
+import { readHistoryBaseline, readReferenceCommit } from './project-references.ts';
 import { WorkspaceError } from './workspace-error.ts';
 
 export async function hasWorktree(path: string) {
@@ -147,6 +147,7 @@ export async function readProjectCommits(
   project: WorkspaceProject, signal?: AbortSignal,
 ): Promise<GitCommit[]> {
   await requireRegisteredWorktree(project);
+  const baseline = await readHistoryBaseline(project, signal);
   const output = await runGit(project.worktreePath, [
     'log',
     '--ignore-missing',
@@ -155,7 +156,7 @@ export async function readProjectCommits(
     '--no-show-signature',
     '--format=%H%x00%P%x00%s%x00%an%x00%aI',
     '-z',
-    project.baseline ? `${project.baseline.commit}..HEAD` : 'HEAD',
+    baseline ? `${baseline}..HEAD` : 'HEAD',
   ], { signal });
   const fields = output.split('\0');
   const commits: GitCommit[] = [];

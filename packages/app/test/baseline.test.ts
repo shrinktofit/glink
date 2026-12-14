@@ -261,7 +261,7 @@ describe('Pinned workspace baselines and Git references through the public HTTP 
     await rename(repository, unavailable);
     const query = new URLSearchParams({ commit, ref: 'refs/heads/main' });
     const response = await fetch(`${route}/baseline-comparison?${query}`);
-    expect(response.status).toBe(500);
-    expect(await response.json()).toHaveProperty('error');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('工作树不可用') });
   });
 });

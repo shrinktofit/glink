@@ -41,14 +41,46 @@ export async function checkReferenceName(path: string, ref: string, signal?: Abo
   }
 }
 
+/** Read the target and current branch marker together, even in a linked worktree. */
+async function readReferenceTarget(path: string, ref: string, signal?: AbortSignal) {
+  const output = await runGit(path, [
+    'for-each-ref',
+    '--format=%(refname)%00%(HEAD)%00%(objectname)%00%(objecttype)',
+    '--',
+    ref,
+  ], { signal });
+  for (const line of output.split(/\r?\n/)) {
+    const [
+      name,
+      head,
+      objectId,
+      type,
+    ] = line.split('\0');
+    // A pattern also matches refs below it, e.g. refs/heads/release/next.
+    if (name === ref) {
+      return {
+        current: head === '*',
+        commit: type === 'commit' ? objectId : await readCommitSha(path, objectId, signal),
+      };
+    }
+  }
+  return undefined;
+}
+
 /** Absence is distinct from an unreadable repository or a reference to a non-commit object. */
 export async function readReferenceCommit(path: string, ref: string, signal?: AbortSignal) {
   await checkReferenceName(path, ref, signal);
-  const names = await runGit(path, ['for-each-ref', '--format=%(refname)', ref], { signal });
-  if (!names.split('\n').includes(ref)) {
-    return undefined;
+  return (await readReferenceTarget(path, ref, signal))?.commit;
+}
+
+export async function readHistoryBaseline(project: WorkspaceProject, signal?: AbortSignal) {
+  const { baseline } = project;
+  if (!baseline?.ref) {
+    return baseline?.commit;
   }
-  return readCommitSha(path, ref, signal);
+  const target = await readReferenceTarget(project.worktreePath, baseline.ref, signal);
+  // The checked-out branch advances with our commits. Comparing it to HEAD would hide them.
+  return target && !target.current ? target.commit : baseline.commit;
 }
 
 export async function readProjectReferences(

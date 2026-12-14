@@ -163,6 +163,14 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     await request(`workspaces/${workspace.id}/index`, 'POST', { projectId, path, action: 'stage' });
   }
 
+  async function historySubjects(workspace: WorkspaceDocument) {
+    const history = await request<{ commits: WorkspaceCommit[]; errors: unknown[] }>(
+      `workspaces/${workspace.id}/commits`,
+    );
+    expect(history.errors).toEqual([]);
+    return history.commits.map((commit) => commit.subject);
+  }
+
   beforeEach(async () => {
     directory = await mkdtemp(temporaryPrefix);
     home = join(directory, 'home');
@@ -2252,9 +2260,10 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
       .staged.map((file) => file.path)).toEqual(['file.txt']);
   }, 60000);
 
-  it('offers branch names for base selection while keeping the saved commit pinned', async () => {
-    /// @case Local and remote branches point at a base commit, then one branch advances.
-    /// @expect Branch choices expose exact SHAs; saving a branch pins its commit across ref moves.
+  it('follows the selected baseline branch without moving its saved commit', async () => {
+    /// @case A different branch catches up with HEAD, then is replaced by a longer ref name.
+    /// @expect Refresh history against the exact ref, fall back on deletion, and preserve the
+    /// saved commit, ahead count and amend eligibility throughout.
     const path = await repository('project');
     const workspace = await create([path]);
     const project = workspace.projects[0];
@@ -2283,13 +2292,58 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
       baseline: { commit: project.baseline!.commit, ref: 'refs/heads/release/base' },
       dependencyIds: [],
     });
+    expect(await historySubjects(workspace)).toEqual(['Focused change']);
     await git(path, 'update-ref', 'refs/heads/release/base', 'HEAD');
+    expect(await historySubjects(workspace)).toEqual([]);
     const reopened = await request<WorkspaceDocument>(`workspaces/${workspace.id}`);
     expect(reopened.projects[0].baseline?.commit).toBe(project.baseline?.commit);
-    const history = await request<{ commits: WorkspaceCommit[] }>(
-      `workspaces/${workspace.id}/commits`,
-    );
-    expect(history.commits.map((commit) => commit.subject)).toEqual(['Focused change']);
+    const [state] = await request<WorkspaceProjectStatus[]>(`workspaces/${workspace.id}/status`);
+    expect(state.baselineCommit).toBe(project.baseline?.commit);
+    expect(state.aheadCount).toBe(1);
+    expect(state.amendBlockedReason).toBeUndefined();
+    await git(path, 'branch', '-m', 'release/base', 'release/base/next');
+    expect(await historySubjects(workspace)).toEqual(['Focused change']);
+  }, 60000);
+
+  it('uses the checked-out branch to choose the history baseline after a rebase', async () => {
+    /// @case Register main, advance it, then rebase a feature branch onto it without changing
+    /// the saved project binding. Finally detach HEAD at main.
+    /// @expect On main show work since registration. On feature exclude upstream commits.
+    /// Detached HEAD at the same commit as main has no commits outside that branch.
+    const path = await repository('project');
+    const workspace = await create([path]);
+    await git(path, 'switch', '-c', 'feature');
+    await writeFile(join(path, 'file.txt'), 'feature\n');
+    await git(path, 'commit', '-am', 'Feature');
+    await git(path, 'switch', 'main');
+    await git(path, 'commit', '--allow-empty', '-m', 'Upstream');
+    expect(await historySubjects(workspace)).toEqual(['Upstream']);
+    await git(path, 'switch', 'feature');
+    await git(path, 'rebase', 'main');
+    expect(await historySubjects(workspace)).toEqual(['Feature']);
+    await git(path, 'switch', '--detach', 'main');
+    expect(await historySubjects(workspace)).toEqual([]);
+  }, 60000);
+
+  it('uses local remote-tracking refs and annotated tags for history', async () => {
+    /// @case A remote-tracking branch and an annotated tag advance past the saved snapshot.
+    /// @expect Both exclude their current target. Selecting only a SHA uses the snapshot.
+    const path = await repository('project');
+    const workspace = await create([path]);
+    const project = workspace.projects[0];
+    const commit = project.baseline!.commit;
+    await git(path, 'commit', '--allow-empty', '-m', 'Upstream');
+    await git(path, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    await git(path, 'tag', '-a', 'release', '-m', 'Release');
+    await git(path, 'commit', '--allow-empty', '-m', 'Feature');
+    for (const ref of ['refs/remotes/origin/main', 'refs/tags/release', undefined]) {
+      await request(`workspaces/${workspace.id}/projects/${project.id}`, 'PATCH', {
+        ...project,
+        baseline: { commit, ref },
+        dependencyIds: [],
+      });
+      expect(await historySubjects(workspace)).toEqual(ref ? ['Feature'] : ['Feature', 'Upstream']);
+    }
   }, 60000);
 
   it('normalizes short hashes and rejects invalid commit selections', async () => {
