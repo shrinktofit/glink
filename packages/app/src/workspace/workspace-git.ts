@@ -91,6 +91,21 @@ export async function inspectWorktree(path: string) {
   };
 }
 
+async function hasCommonAncestor(
+  path: string, baseline: string, head: string, signal?: AbortSignal,
+) {
+  try {
+    await runGit(path, ['merge-base', baseline, head], { signal });
+    return true;
+  } catch (error: unknown) {
+    signal?.throwIfAborted();
+    if ((error as { code?: number }).code === 1) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 export async function readProjectStatus(
   project: WorkspaceProject, signal?: AbortSignal,
 ): Promise<WorkspaceProjectStatus> {
@@ -102,34 +117,43 @@ export async function readProjectStatus(
   let baseAmendBlockedReason: string | undefined;
   let aheadCount: number | undefined;
   const baselineCommit = project.baseline?.commit;
-  if (!status.head) {
+  const { head } = status;
+  if (!head) {
     baseAmendBlockedReason = '需要有效的 HEAD 才能修订。';
-  } else if (status.head === baselineCommit) {
+  } else if (head === baselineCommit) {
     aheadCount = 0;
-    baseAmendBlockedReason = 'HEAD 必须位于基线之后才能修订。';
   } else if (baselineCommit) {
     const counts = await runGit(project.worktreePath, [
       'rev-list',
       '--left-right',
       '--count',
-      `${baselineCommit}...${status.head}`,
+      `${baselineCommit}...${head}`,
     ], { signal });
     const [behind, ahead] = counts.trim().split(/\s+/).map(Number);
     aheadCount = ahead;
-    if (behind > 0 || ahead === 0) {
-      baseAmendBlockedReason = 'HEAD 必须位于基线之后才能修订。';
+    if (ahead > 0 && behind > 0) {
+      // Branches can advance independently. Explicit commit and tag baselines stay strict.
+      const ref = project.baseline?.ref;
+      if (!ref || !/^refs\/(heads|remotes)\//.test(ref)) {
+        baseAmendBlockedReason = 'HEAD 必须位于固定基线之后才能修订。';
+      } else if (!await hasCommonAncestor(project.worktreePath, baselineCommit, head, signal)) {
+        baseAmendBlockedReason = 'HEAD 与基线没有可确认的共同祖先，不能修订。';
+      }
     }
+  }
+  if (aheadCount === 0) {
+    baseAmendBlockedReason = '基线已包含当前 HEAD，不能修订。';
   }
   let bindingMismatch: boolean;
   if (project.binding.kind === GitRevisionKind.commit) {
-    bindingMismatch = project.binding.revision !== status.head;
+    bindingMismatch = project.binding.revision !== head;
   } else if (project.binding.revision.startsWith('refs/heads/')) {
     bindingMismatch = project.binding.revision !== `refs/heads/${status.branch ?? ''}`;
   } else {
     const boundCommit = await readReferenceCommit(
       project.worktreePath, project.binding.revision, signal,
     );
-    bindingMismatch = !boundCommit || boundCommit !== status.head;
+    bindingMismatch = !boundCommit || boundCommit !== head;
   }
   return {
     ...status,

@@ -186,6 +186,9 @@ export async function commitWorkspace(
             || (commit.amend && current.baselineCommit !== before.baselineCommit)) {
             throw new WorkspaceError(`${project.name} changed during the workspace commit.`, 409);
           }
+          if (commit.amend && current.amendBlockedReason) {
+            throw new WorkspaceError(`${currentProject.name}: ${current.amendBlockedReason}`, 409);
+          }
           for (const edge of document.connections.filter(
             (edge) =>
               edge.from === projectId

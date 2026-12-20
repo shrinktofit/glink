@@ -2693,6 +2693,97 @@ describe('Workspace HTTP operations in isolated temporary repositories', () => {
     expect(await git(a, 'diff', '--cached')).toContain('+cannot amend baseline');
   }, 60000);
 
+  it('allows amend and append after the baseline branch advances independently', async () => {
+    /// @case A feature has two commits and origin/main has one since their common ancestor.
+    /// @expect Both actions rewrite only the feature tip, preserving its parent, the baseline
+    /// and unstaged edits.
+    const path = await repository('feature');
+    const fork = await git(path, 'rev-parse', 'HEAD');
+    await git(path, 'commit', '--allow-empty', '-m', 'Upstream');
+    const commit = await git(path, 'rev-parse', 'HEAD');
+    const ref = 'refs/remotes/origin/main';
+    await git(path, 'update-ref', ref, commit);
+    await git(path, 'switch', '-c', 'topic', fork);
+    await git(path, 'commit', '--allow-empty', '-m', 'First');
+    const parent = await git(path, 'rev-parse', 'HEAD');
+    await git(path, 'commit', '--allow-empty', '-m', 'Second');
+    const workspace = await create([path]);
+    const project = workspace.projects[0];
+    const route = `workspaces/${workspace.id}`;
+    const statuses = () => request<WorkspaceProjectStatus[]>(`${route}/status`);
+    await request(`${route}/projects/${project.id}`, 'PATCH', {
+      ...project,
+      baseline: { commit, ref },
+      dependencyIds: [],
+    });
+    await writeFile(join(path, 'file.txt'), 'staged\n');
+    await stage(workspace, project.id);
+    await writeFile(join(path, 'file.txt'), 'unstaged\n');
+    const before = await statuses();
+    expect(before[0].aheadCount).toBe(2);
+    expect(before[0].baseAmendBlockedReason).toBeUndefined();
+    expect(before[0].amendBlockedReason).toBeUndefined();
+    const appended = await request<WorkspaceCommitResult>(`${route}/commit`, 'POST', {
+      projectIds: [project.id],
+      amend: true,
+      noEdit: true,
+      expected: before,
+    });
+    expect(appended.failed).toBeUndefined();
+    expect(await git(path, 'log', '-1', '--format=%s')).toBe('Second');
+    const amended = await request<WorkspaceCommitResult>(`${route}/commit`, 'POST', {
+      projectIds: [project.id],
+      amend: true,
+      message: 'Revised',
+      expected: await statuses(),
+    });
+    expect(amended.failed).toBeUndefined();
+    expect(await historySubjects(workspace)).toEqual(['Revised', 'First']);
+    expect(await git(path, 'rev-parse', 'HEAD^')).toBe(parent);
+    expect(await git(path, 'show', 'HEAD:file.txt')).toBe('staged');
+    expect(await readFile(join(path, 'file.txt'), 'utf8')).toBe('unstaged\n');
+    expect(await git(path, 'rev-parse', ref)).toBe(commit);
+    expect((await statuses())[0].baselineCommit).toBe(commit);
+
+    // A fixed tag at the same SHA still requires the baseline to be an ancestor.
+    await git(path, 'tag', 'release', commit);
+    await request(`${route}/projects/${project.id}`, 'PATCH', {
+      ...project,
+      baseline: { commit, ref: 'refs/tags/release' },
+      dependencyIds: [],
+    });
+    expect((await statuses())[0].amendBlockedReason).toContain('基线');
+  }, 60000);
+
+  it('blocks amend across unrelated histories and on commits in a branch baseline', async () => {
+    /// @case A topic points to an ancestor of main, then to an unrelated root commit.
+    /// @expect Neither tip is eligible for amend, even when the new root has a positive
+    /// ahead count. Server-side checks preserve HEAD on direct commit requests.
+    const path = await repository('protected');
+    await git(path, 'branch', 'topic');
+    await git(path, 'commit', '--allow-empty', '-m', 'Upstream');
+    const workspace = await create([path]);
+    const project = workspace.projects[0];
+    const route = `workspaces/${workspace.id}`;
+    const checkBlocked = async (ahead: number) => {
+      const expected = await request<WorkspaceProjectStatus[]>(`${route}/status`);
+      expect(expected[0].aheadCount).toBe(ahead);
+      expect(expected[0].amendBlockedReason).toContain('基线');
+      await request(`${route}/commit`, 'POST', {
+        projectIds: [project.id],
+        amend: true,
+        message: 'Protected',
+        expected,
+      }, 409);
+      expect(await git(path, 'rev-parse', 'HEAD')).toBe(expected[0].head);
+    };
+    await git(path, 'switch', 'topic');
+    await checkBlocked(0);
+    await git(path, 'switch', '--orphan', 'unrelated');
+    await git(path, 'commit', '--allow-empty', '-m', 'Unrelated root');
+    await checkBlocked(1);
+  }, 60000);
+
   it('protects a configured baseline independently of the amend selection limit', async () => {
     /// @case Projects move around their bases, then one explicitly clears its base.
     /// @expect Enforce configured ancestry and the one-project limit; allow amend without a base.
